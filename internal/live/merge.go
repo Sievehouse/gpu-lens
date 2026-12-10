@@ -76,6 +76,17 @@ var sourcePriority = map[string]int{SourceNvidiaSMI: 0, SourceAMDSMI: 0, SourceD
 // tool (nvidia-smi or amd-smi), as opposed to cluster telemetry.
 func isLocalDriverSource(id string) bool { return id == SourceNvidiaSMI || id == SourceAMDSMI }
 
+// strayAMDLocked reports an auto-discovered amd-smi that has never worked on a machine whose NVIDIA driver does
+// (or has not answered yet). That is a leftover tool, not a lost telemetry source. With no NVIDIA driver, or with
+// -amd-smi-path, a failing amd-smi is still reported.
+func (e *Engine) strayAMDLocked() bool {
+	amd, smi := e.src[SourceAMDSMI], e.src[SourceNvidiaSMI]
+	if amd == nil || amd.status.Explicit || amd.everConnected || amd.status.State != StateError {
+		return false
+	}
+	return smi != nil && smi.status.Enabled && (smi.everConnected || smi.status.State == StatePending)
+}
+
 func cloneExtras(ex source.GPUExtras) source.GPUExtras {
 	out := ex
 	out.Sources = append([]string(nil), ex.Sources...)
@@ -983,6 +994,9 @@ func (e *Engine) sourceHealthLocked(now time.Time) []domain.SourceHealth {
 			continue
 		}
 		if st.status.State == StatePending {
+			continue
+		}
+		if id == SourceAMDSMI && e.strayAMDLocked() {
 			continue
 		}
 		available := st.status.State == StateConnected || st.status.State == StateDegraded
