@@ -5,9 +5,11 @@ package api
 
 import (
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -42,7 +44,12 @@ type Server struct {
 	audit     *audit.Log
 	startedAt time.Time
 	httpStats httpCounters
+	// staticFS is the web console built into the binary; when nil, cfg.StaticDir is served.
+	staticFS fs.FS
 }
+
+// SetStaticFS serves the web console from fsys instead of from the static directory.
+func (s *Server) SetStaticFS(fsys fs.FS) { s.staticFS = fsys }
 
 // NewServer constructs a configured HTTP API and static UI server.
 func NewServer(cfg config.Config, fixtureSource *source.FixtureSource, engine *rules.Engine, incidentStore *store.IncidentStore, logger *slog.Logger) *Server {
@@ -357,6 +364,15 @@ func (s *Server) handleStaticUI(w http.ResponseWriter, r *http.Request) {
 	if isLivePath(r.URL.Path) {
 		// An API path that no handler claims is an API error, never the single-page app.
 		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if s.staticFS != nil {
+		w.Header().Set("Cache-Control", "no-cache")
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if info, err := fs.Stat(s.staticFS, name); err != nil || info.IsDir() {
+			name = "index.html"
+		}
+		http.ServeFileFS(w, r, s.staticFS, name)
 		return
 	}
 	if s.cfg.StaticDir == "" {

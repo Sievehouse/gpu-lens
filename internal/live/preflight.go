@@ -203,7 +203,9 @@ func (e *Engine) preflightLocked(now time.Time) PreflightReport {
 
 	// --- Local AMD driver (experimental) ----------------------------------------------------------
 	b.group("amd", "Local AMD driver (amd-smi, experimental)")
-	if amdSt := e.src[SourceAMDSMI]; amdSt != nil && b.sourceGate(amdSt, "amd.query", "Driver query") {
+	if amdSt := e.src[SourceAMDSMI]; e.strayAMDLocked() {
+		b.add("amd.query", "Driver query", CheckInfo, "An amd-smi was found but does not work here; it is ignored because the NVIDIA driver is in use.", amdSt.status.Hint, amdSt.status.LastLatencyMs)
+	} else if amdSt != nil && b.sourceGate(amdSt, "amd.query", "Driver query") {
 		res := amdSt.amd
 		if res == nil {
 			b.add("amd.query", "Driver query", CheckPending, "Checking…", "", nil)

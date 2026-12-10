@@ -6,7 +6,9 @@
 FROM golang:1-alpine AS backend-builder
 ARG VERSION=dev
 WORKDIR /app
-COPY go.mod ./
+COPY go.mod embed.go ./
+COPY web/dist ./web/dist
+COPY fixtures ./fixtures
 COPY cmd ./cmd
 COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \

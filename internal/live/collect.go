@@ -79,8 +79,13 @@ func (e *Engine) recordOutcomeLocked(out outcome) {
 		switch {
 		case out.notFound:
 			st.nextDue = started.Add(maxDuration(period, notFoundRetry))
-			fail(StateNotFound, "amd-smi is not installed on this machine (only needed for AMD GPUs).",
-				"For AMD GPUs, install ROCm (it ships amd-smi). Machines with NVIDIA GPUs do not need it.", out.err)
+			detail, hint := "amd-smi is not installed on this machine (only needed for AMD GPUs).",
+				"For AMD GPUs, install ROCm (it ships amd-smi). Machines with NVIDIA GPUs do not need it."
+			if !st.status.Explicit && !source.AMDSMIAutoDiscovery() {
+				detail, hint = "amd-smi is not run automatically on Windows, because it can raise administrator prompts.",
+					"Machines with NVIDIA GPUs do not need it. To try it anyway, start GPU Lens with -amd-smi-path."
+			}
+			fail(StateNotFound, detail, hint, out.err)
 			st.status.FailureCount--
 			st.status.ConsecutiveFailures = 0
 			st.status.LastError = ""
