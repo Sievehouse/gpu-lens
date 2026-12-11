@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -36,11 +37,16 @@ type FixtureSource struct {
 
 // NewFixtureSource loads all scenario JSON files from fixturesDir.
 func NewFixtureSource(fixturesDir, defaultScenarioID string) (*FixtureSource, error) {
+	return NewFixtureSourceFS(os.DirFS(fixturesDir), fixturesDir, defaultScenarioID)
+}
+
+// NewFixtureSourceFS loads the scenarios from the top level of fsys. fixturesDir only names it in errors.
+func NewFixtureSourceFS(fsys iofs.FS, fixturesDir, defaultScenarioID string) (*FixtureSource, error) {
 	fs := &FixtureSource{
 		fixturesDir: fixturesDir,
 		scenarios:   make(map[string]*domain.ClusterSnapshot),
 	}
-	entries, err := os.ReadDir(fixturesDir)
+	entries, err := iofs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, fmt.Errorf("fixture source: read dir %q: %w", fixturesDir, err)
 	}
@@ -49,7 +55,7 @@ func NewFixtureSource(fixturesDir, defaultScenarioID string) (*FixtureSource, er
 			continue
 		}
 		fullPath := filepath.Join(fixturesDir, entry.Name())
-		raw, err := os.ReadFile(fullPath)
+		raw, err := iofs.ReadFile(fsys, entry.Name())
 		if err != nil {
 			return nil, fmt.Errorf("fixture source: read %q: %w", fullPath, err)
 		}
