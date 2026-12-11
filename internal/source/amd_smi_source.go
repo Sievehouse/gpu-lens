@@ -97,6 +97,14 @@ func validateAMDSMIArgs(args []string) error {
 	return fmt.Errorf("amd-smi invocation rejected by allow-list: %q", args)
 }
 
+// hostOS is a variable so that tests can exercise the Windows rule on any platform.
+var hostOS = runtime.GOOS
+
+// AMDSMIAutoDiscovery reports whether amd-smi may be searched for and run without being asked. It may not on
+// Windows: the AMD driver puts amd-smi.exe in System32, and it starts a child process that needs administrator
+// rights, so every poll can raise a User Account Control prompt. -amd-smi-path still enables it explicitly.
+func AMDSMIAutoDiscovery() bool { return hostOS != "windows" }
+
 func amdCandidatePaths() []string {
 	if runtime.GOOS == "windows" {
 		return nil
@@ -117,6 +125,9 @@ func (as *AMDSMISource) ResolvePath() (string, error) {
 		}
 		as.resolved = as.explicitPath
 		return as.resolved, nil
+	}
+	if !AMDSMIAutoDiscovery() {
+		return "", ErrAMDSMINotFound
 	}
 	if p, err := exec.LookPath("amd-smi"); err == nil {
 		as.resolved = p

@@ -107,6 +107,20 @@ They work well together: point GPU Lens at the DCGM exporter and Prometheus you 
 
 Pick the line that matches what you want to do.
 
+### Install from the terminal (v0.2.0 and newer)
+
+```bash
+# Linux and macOS (use "wget -qO-" in place of "curl -sSfL" if you have no curl)
+curl -sSfL https://raw.githubusercontent.com/Sievehouse/gpu-lens/main/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/Sievehouse/gpu-lens/main/install.ps1 | iex
+```
+
+Then run `gpulens -listen 127.0.0.1:8080` and open <http://localhost:8080>. Both scripts verify the download against the release checksums.
+
 ### A. "I just want to look around" (nothing to install)
 Open **<https://gpu-lens.onrender.com>**, press **Open the simulation**, and walk through the six scenarios ([five-minute walkthrough](#10-five-minute-simulation-walkthrough)).
 

@@ -654,6 +654,11 @@ def _pcie_gen(gts):
     return 1 if gts > 0 else 0
 
 
+def amd_auto_discovery():
+    """False on Windows, where the driver's amd-smi.exe can raise administrator (UAC) prompts on every poll."""
+    return os.name != "nt"
+
+
 class AMDSMISource:
     """Mirror of internal/source/amd_smi_source.go (experimental): four fixed read-only amd-smi JSON queries."""
 
@@ -668,6 +673,8 @@ class AMDSMISource:
             if os.path.isfile(self.path) and os.access(self.path, os.X_OK):
                 return self.path
             raise AMDNotFound(f"amd-smi was not found at the configured path {self.path}")
+        if not amd_auto_discovery():
+            raise AMDNotFound("amd-smi is not run automatically on Windows")
         found = shutil.which("amd-smi")
         if found:
             return found
@@ -1801,8 +1808,12 @@ class Engine:
                 self._describe_smi(st, out["smi"])
         elif sid == SOURCE_AMD:
             if out.get("not_found"):
-                neutral_not_found("amd-smi is not installed on this machine (only needed for AMD GPUs).",
-                                  "For AMD GPUs, install ROCm (it ships amd-smi). Machines with NVIDIA GPUs do not need it.", err)
+                if not s["explicit"] and not amd_auto_discovery():
+                    neutral_not_found("amd-smi is not run automatically on Windows, because it can raise administrator prompts.",
+                                      "Machines with NVIDIA GPUs do not need it. To try it anyway, set the amd-smi path.", err)
+                else:
+                    neutral_not_found("amd-smi is not installed on this machine (only needed for AMD GPUs).",
+                                      "For AMD GPUs, install ROCm (it ships amd-smi). Machines with NVIDIA GPUs do not need it.", err)
             elif err:
                 fail("error", "amd-smi is installed but the driver query failed.", amd_error_hint(err), err)
             else:
@@ -2343,6 +2354,13 @@ class Engine:
             text += " At least one source is the GPU Lens Live Lab emulator: its values are synthetic."
         return text
 
+    def _stray_amd(self):
+        """An auto-discovered amd-smi that never worked on a machine whose NVIDIA driver does."""
+        amd, smi = self.src.get(SOURCE_AMD), self.src.get(SOURCE_SMI)
+        if amd is None or amd["status"]["explicit"] or amd["ever"] or amd["status"]["state"] != "error":
+            return False
+        return smi is not None and smi["status"]["enabled"] and (smi["ever"] or smi["status"]["state"] == "pending")
+
     def _source_health(self, now):
         out = []
         for sid in (SOURCE_SMI, SOURCE_AMD, SOURCE_DCGM, SOURCE_PROM, SOURCE_K8S):
@@ -2353,6 +2371,8 @@ class Engine:
             if not st["ever"] and not (s["explicit"] and sid not in LOCAL_DRIVER_SOURCES) and s["state"] != "error":
                 continue
             if s["state"] == "pending":
+                continue
+            if sid == SOURCE_AMD and self._stray_amd():
                 continue
             ref = parse_iso(s["last_success_at"]) or self.started_at
             stale_s = max(0.0, (now - ref).total_seconds())
@@ -2940,7 +2960,10 @@ class Engine:
         # amd-smi (experimental)
         b.group("amd", "Local AMD driver (amd-smi, experimental)")
         amd_st = self.src.get(SOURCE_AMD)
-        if amd_st is not None and b.gate(amd_st, "amd.query", "Driver query"):
+        if self._stray_amd():
+            b.add("amd.query", "Driver query", "info", "An amd-smi was found but does not work here; it is ignored because the NVIDIA driver is in use.",
+                  amd_st["status"]["hint"], amd_st["status"]["last_latency_ms"])
+        elif amd_st is not None and b.gate(amd_st, "amd.query", "Driver query"):
             res = amd_st["amd"]
             if res is None:
                 b.add("amd.query", "Driver query", "pending", "Checking…")
