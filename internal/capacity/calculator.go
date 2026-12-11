@@ -339,10 +339,11 @@ func BuildReport(snapshot *domain.ClusterSnapshot, th config.RuleThresholds) dom
 
 	// Build historical utilization series across timestamps where fresh GPU samples exist
 	type aggPoint struct {
-		sumU  float64
-		sumMC float64
-		sumFB float64
-		count int
+		sumU    float64
+		sumMC   float64
+		sumFB   float64
+		count   int
+		fbCount int
 	}
 	byTS := make(map[time.Time]*aggPoint)
 	for _, g := range snapshot.GPUs {
@@ -351,7 +352,7 @@ func BuildReport(snapshot *domain.ClusterSnapshot, th config.RuleThresholds) dom
 		}
 		tot := g.TotalMemoryMiB
 		if tot <= 0 {
-			tot = 81920.0
+			tot = g.Latest.FBUsedMiB + g.Latest.FBFreeMiB
 		}
 		for _, s := range g.Samples {
 			p, ok := byTS[s.Timestamp]
@@ -361,7 +362,10 @@ func BuildReport(snapshot *domain.ClusterSnapshot, th config.RuleThresholds) dom
 			}
 			p.sumU += s.GPUUtilPercent
 			p.sumMC += s.MemCopyUtilPercent
-			p.sumFB += (s.FBUsedMiB / tot) * 100.0
+			if tot > 0 {
+				p.sumFB += (s.FBUsedMiB / tot) * 100.0
+				p.fbCount++
+			}
 			p.count++
 		}
 	}
@@ -375,11 +379,17 @@ func BuildReport(snapshot *domain.ClusterSnapshot, th config.RuleThresholds) dom
 		if p.count == 0 {
 			continue
 		}
+
+		meanFB := 0.0
+
+		if p.fbCount > 0 {
+			meanFB = round2(p.sumFB / float64(p.fbCount))
+		}
 		report.HistoricalUtilization = append(report.HistoricalUtilization, domain.UtilizationHistoryPoint{
 			Timestamp:             ts,
 			MeanGPUUtilPercent:    round2(p.sumU / float64(p.count)),
 			MeanMemCopyPercent:    round2(p.sumMC / float64(p.count)),
-			MeanFBUsedPercent:     round2(p.sumFB / float64(p.count)),
+			MeanFBUsedPercent:     meanFB,
 			AllocatedGPUsObserved: p.count,
 		})
 	}
