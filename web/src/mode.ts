@@ -1,5 +1,5 @@
-// Switches between Go Live (the default view) and the simulated demo (?view=demo). The simulation's DOM is never
-// modified: the launcher button is a separate element outside the app root.
+// Switches between Go Live (the default view) and the simulated demo (?view=demo). Both draw the same app shell
+// (shell.tsx); the switch itself is a button in that shell's top bar.
 import { requestRender } from './jsx-runtime';
 
 let liveMode = true;
@@ -20,8 +20,6 @@ function syncUrl() {
   } catch {
     /* ignore */
   }
-  const btn = document.getElementById('golive-launcher');
-  if (btn) btn.style.display = liveMode ? 'none' : '';
 }
 
 export function setLive(on: boolean) {
@@ -39,18 +37,4 @@ export function initMode() {
   } catch {
     liveMode = true;
   }
-}
-
-/** The "Go Live" launcher: plain DOM appended to <body>, outside the demo's #root. */
-export function mountLauncher() {
-  if (document.getElementById('golive-launcher')) return;
-  const btn = document.createElement('button');
-  btn.id = 'golive-launcher';
-  btn.type = 'button';
-  btn.className = 'golive-launcher';
-  btn.title = 'Switch from the simulation to live telemetry from this machine and your GPU infrastructure';
-  btn.innerHTML = '<span class="golive-dot"></span><span class="golive-text">Go Live</span>';
-  btn.addEventListener('click', () => setLive(true));
-  document.body.appendChild(btn);
-  btn.style.display = liveMode ? 'none' : '';
 }

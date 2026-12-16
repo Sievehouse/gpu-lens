@@ -62,7 +62,7 @@ func (e *Engine) ingestTimelineLocked(outs []outcome, tickTime time.Time) {
 
 	// Faults seen by the local driver (nvidia-smi / amd-smi) when no DCGM exporter is present. The local
 	// driver cannot report XID or ECC counters, so this only ever contributes health and throttle facts;
-	// that limitation is already surfaced by Check Everything.
+	// that limitation is already surfaced by Sources → Checks in the console.
 	if len(events) > 0 {
 		e.timeline.Append(events...)
 	}

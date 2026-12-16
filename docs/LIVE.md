@@ -6,10 +6,10 @@ GPU Lens has two views in one UI:
 | :-- | :-- | :-- |
 | What you see | A live console fed by this machine and your cluster | The original console and its six deterministic scenarios, unchanged |
 | Data | `nvidia-smi`, `amd-smi` (experimental), host vitals, DCGM exporter, Prometheus, Kubernetes API, other GPU Lens instances (fleet) | `fixtures/*.json` |
-| How to open | The default page (`/`) | **Open the simulation** (top right of Go Live), or `/?view=demo` |
-| How to switch back | — | Press the floating **Go Live** button |
+| How to open | The default page (`/`) | **Try a demo scenario** at the bottom of the sidebar (or **Open demo scenarios** in the ⋯ menu), or `/?view=demo` |
+| How to switch back | — | Press **Go live** in the top bar |
 
-The Go Live button lives outside the simulation's root element, so the simulation renders exactly as it did before Go Live existed. Both views share a white theme (default) with a **Dark mode** toggle.
+Both views draw the same app shell (`web/src/shell.tsx`): a top bar with the cluster or scenario, the live status, the open-incident count and a ⋯ menu, and a sidebar grouped into *Monitor*, *Plan* and *Setup*. The simulation's data and rules are unchanged. The light theme is the default; **Switch to dark theme** is in the ⋯ menu.
 
 ## What happens when you press Go Live
 
@@ -105,7 +105,7 @@ python3 tests/live_blackbox.py both # the real Go binary and the Python runtime:
 ## Honest limits
 
 - Real-hardware coverage is still small: the `nvidia-smi` path has run on a GeForce RTX 3050 Laptop GPU; the DCGM, Kubernetes and Prometheus adapters were built against the Live Lab and Go `httptest` servers; the AMD adapter against a test double built from AMD's documented `amd-smi` JSON. Older drivers, MIG and unusual output deserve real-machine runs — please report what you see.
-- AMD GPUs are evaluated by the utilization, memory, thermal, power and ECC rules. NVIDIA-specific signals (Xid, NVLink, row remapping) have no AMD equivalent in GPU Lens yet; Check Everything says so.
+- AMD GPUs are evaluated by the utilization, memory, thermal, power and ECC rules. NVIDIA-specific signals (Xid, NVLink, row remapping) have no AMD equivalent in GPU Lens yet; Sources → Checks says so.
 - The Python runtime (used when Go is not installed) reads Prometheus with one instant query: no history backfill, no scrape-target audit, no clock-skew check. Those three preflight checks say so rather than pretending.
 - MIG slices and shared-GPU resources appear as separate devices but are not part of the capacity math.
 
@@ -144,7 +144,7 @@ laptop with no GPUs.
 
 - **Collection is poll-based.** Kubernetes is floored at 15 s and DCGM at 5 s, and dcgm-exporter has its
   own interval on top. A fault found between two scrapes is reported with its uncertainty
-  (`≈-90s (±5s)`), not as an exact offset.
+  (`≈ −1m 30s` with its ±5 s bound (in the cell's tooltip, as a shaded bar on the swimlane and in the footnote under the chart)), not as an exact offset.
 - **Kubernetes deletes warning events about an hour after they fire.** If GPU Lens was not running, those
   events are gone from the API server; the timeline reports the gap instead of looking clean.
 - **No container logs.** `pods/log` is deliberately outside the read-only RBAC, so the *application or

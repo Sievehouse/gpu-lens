@@ -39,44 +39,66 @@ export function renderCommandCenter(L: LiveStore, s: LiveState, go: (tab: string
   const havePower = gpus.some((g) => g.latest.power_usage_watts !== null);
   const incidents = ov?.active_incidents || [];
 
-  const welcome = gpus.length === 0 && s.status.tick > 0 && (
-    <div className="panel lv-welcome">
-      <div className="panel-title">Nothing to monitor on this machine yet</div>
-      <p className="lv-welcome-lead">
-        GPU Lens checked every source and found no GPU. That is reported honestly as <b>no telemetry</b>, never as healthy. Pick a way forward:
-      </p>
-      <div className="lv-welcome-grid">
-        <div className="lv-welcome-card">
-          <b>Look around first</b>
-          <span>Open the simulation: six deterministic cluster scenarios with full incident evidence. No GPU needed.</span>
-          {openSimulation && <button className="btn btn-primary" onClick={openSimulation}>Open the simulation →</button>}
+  // No GPU anywhere yet: one calm card that says what was checked and what to do next. No empty tiles or charts.
+  if (gpus.length === 0 && s.status.tick > 0) {
+    return (
+      <div className="card empty-card empty-wide">
+        <h2 className="card-title">No GPU data on this machine yet</h2>
+        <p className="muted">GPU Lens checked every source it knows. None returned GPU data, so nothing is shown as healthy.</p>
+        <table className="plain-table">
+          <thead><tr><th scope="col" style={{ width: '32%' }}>Source</th><th scope="col">Result</th></tr></thead>
+          <tbody>
+            {s.sources.map((src) => (
+              <tr key={src.id}>
+                <td>{src.name}</td>
+                <td>
+                  <span className={'src-state ' + stateKind(src.state)}>{src.enabled ? (STATE_LABEL[src.state] || src.state) : 'Switched off'}</span>
+                  {src.detail ? <span className="muted"> · {src.detail}</span> : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h3 className="card-subtitle">Pick a way forward</h3>
+        <div className="option-row">
+          <div>
+            <strong>Connect a GPU source</strong>
+            <span>Point GPU Lens at a DCGM exporter, Prometheus or a Kubernetes API.</span>
+          </div>
+          <button className="btn btn-primary" onClick={() => go('connections')}>Connect a source</button>
         </div>
-        <div className="lv-welcome-card">
-          <b>Try Go Live without hardware</b>
-          <span>Run <span className="mono">python scripts/live_lab.py</span> next to GPU Lens: a clearly-labelled synthetic 8-GPU cluster appears here within seconds.</span>
-          <button className="btn" onClick={() => go('preflight')}>See what was checked</button>
+        <div className="option-row">
+          <div>
+            <strong>Run the test lab</strong>
+            <span>A clearly labelled synthetic 8-GPU cluster appears here within seconds. No GPU needed.</span>
+            <code className="cmd">python scripts/live_lab.py</code>
+          </div>
+          <button className="btn" onClick={() => copyText('python scripts/live_lab.py')}>Copy command</button>
         </div>
-        <div className="lv-welcome-card">
-          <b>Connect real GPUs</b>
-          <span>Run GPU Lens on a machine with an NVIDIA driver, or point it at a DCGM exporter, Prometheus or Kubernetes API.</span>
-          <button className="btn" onClick={() => go('connections')}>Open Connections</button>
-        </div>
+        {openSimulation ? (
+          <div className="option-row">
+            <div>
+              <strong>Explore a demo scenario</strong>
+              <span>Seven recorded scenarios, including a GPU crash with its full timeline.</span>
+            </div>
+            <button className="btn" onClick={openSimulation}>Open the demo</button>
+          </div>
+        ) : null}
+        <p className="muted small">
+          Want the detail behind each result? <button className="link-btn" onClick={() => go('preflight')}>See every check</button>
+        </p>
       </div>
-    </div>
-  );
+    );
+  }
 
   return (
-    <div>
-      {welcome}
-      <div className="lv-stat-grid">
+    <div className="stack">
+      <div className="stat-row">
         <Stat label="GPUs monitored" value={gpus.length} sub={`${fresh} fresh · ${gpus.length - fresh} stale`} kind={gpus.length - fresh > 0 ? 'warning' : ''} />
-        <Stat label="Fleet utilization" value={num(latest?.util, 1, '%')} sub="mean GPU SM util" />
-        <Stat label="VRAM in use" value={num(latest?.fb, 1, '%')} sub="mean framebuffer" />
-        <Stat label="Hottest GPU" value={num(maxTemp, 0, '°C')} sub={`warn ${th.temp_warning_celsius}° · crit ${th.temp_critical_celsius}°`} kind={tone(maxTemp, th.temp_warning_celsius, th.temp_critical_celsius)} />
-        <Stat label="GPU power draw" value={havePower ? num(power, 0, ' W') : '—'} sub="sum of all GPUs" />
+        <Stat label="Mean utilization" value={num(latest?.util, 1, '%')} sub={`VRAM ${num(latest?.fb, 1, '%')} used`} />
         <Stat label="Open incidents" value={counts.critical + counts.warning + counts.inconclusive} sub={`${counts.critical} critical · ${counts.warning} warning · ${counts.inconclusive} inconclusive`} kind={counts.critical ? 'critical' : counts.warning ? 'warning' : ''} />
-        <Stat label="Free allocatable" value={cap ? `${cap.total_free_allocatable_gpus}/${cap.total_allocatable_gpus}` : '—'} sub={cap ? `${cap.pending_requested_gpus} requested by pending pods` : 'needs Kubernetes'} />
-        <Stat label="Sources" value={`${connected}/${enabled}`} sub="connected / enabled" kind={connected < enabled ? 'warning' : ''} />
+        <Stat label="Hottest GPU" value={num(maxTemp, 0, '°C')} sub={havePower ? `${num(power, 0, ' W')} drawn by all GPUs` : `warn ${th.temp_warning_celsius}° · crit ${th.temp_critical_celsius}°`} kind={tone(maxTemp, th.temp_warning_celsius, th.temp_critical_celsius)} />
+        {cap ? <Stat label="Free to allocate" value={`${cap.total_free_allocatable_gpus} of ${cap.total_allocatable_gpus}`} sub={`${cap.pending_requested_gpus} requested by pending pods`} /> : null}
       </div>
 
       <div className="lv-grid-2">
@@ -107,8 +129,8 @@ export function renderCommandCenter(L: LiveStore, s: LiveState, go: (tab: string
 
       <div className="panel">
         <div className="panel-header">
-          <div className="panel-title">Per-GPU utilization heat map</div>
-          <span className="lv-note">one row per GPU · green = idle → yellow → red = saturated</span>
+          <div className="panel-title">Per-GPU utilization</div>
+          <span className="lv-note">one row per GPU · idle → saturated</span>
         </div>
         <Heatmap rows={gpus.map((g) => ({ id: g.uuid, label: `${g.node_name.length > 18 ? '…' + g.node_name.slice(-17) : g.node_name}/gpu${g.device_index}` }))} points={pts} idx={0} max={100} />
       </div>
@@ -116,15 +138,11 @@ export function renderCommandCenter(L: LiveStore, s: LiveState, go: (tab: string
       <div className="lv-grid-2">
         <div className="panel">
           <div className="panel-header">
-            <div className="panel-title">Active incidents</div>
-            <button className="btn" onClick={() => go('incidents')}>Open incident queue</button>
+            <div className="panel-title">Open incidents</div>
+            <button className="link-btn" onClick={() => go('incidents')}>View all</button>
           </div>
           {incidents.length === 0 ? (
-            <Empty title={gpus.length === 0 ? 'No GPU telemetry yet' : 'No rule is firing'}>
-              {gpus.length === 0
-                ? 'Nothing can be called healthy until a source reports GPUs. See Check Everything.'
-                : 'All six deterministic rules evaluated this cycle with the thresholds shown in the Thresholds tab.'}
-            </Empty>
+            <p className="muted">No rule is firing. All six deterministic rules ran this cycle with the thresholds in Rules &amp; thresholds.</p>
           ) : (
             incidents.slice(0, 6).map((inc: any) => (
               <div className="lv-row" key={inc.id}>
@@ -139,23 +157,31 @@ export function renderCommandCenter(L: LiveStore, s: LiveState, go: (tab: string
         </div>
         <div className="panel">
           <div className="panel-header">
-            <div className="panel-title">Sources at a glance</div>
-            <button className="btn" onClick={() => go('sources')}>Details</button>
+            <div className="panel-title">Sources</div>
+            <button className="link-btn" onClick={() => go('sources')}>Manage</button>
           </div>
           {s.sources.map((src) => (
             <div className="lv-row" key={src.id}>
               <span className={`lv-dot ${src.state}`} />
-              <div style={{ flex: '1' }}>
+              <div style={{ flex: '1', minWidth: '0' }}>
                 <div style={{ fontWeight: 600 }}>{src.name}</div>
                 <div className="lv-note">{src.detail}</div>
               </div>
-              <Badge kind={stateKind(src.state)}>{STATE_LABEL[src.state] || src.state}</Badge>
+              <span className={'src-state ' + stateKind(src.state)}>{STATE_LABEL[src.state] || src.state}</span>
             </div>
           ))}
         </div>
       </div>
     </div>
   );
+}
+
+function copyText(text: string) {
+  try {
+    void navigator.clipboard.writeText(text);
+  } catch {
+    /* clipboard needs a secure context; the command stays visible to copy by hand */
+  }
 }
 
 export function stateKind(st: string): string {
@@ -264,7 +290,7 @@ export function renderGPUs(
     return (
       <div className="panel">
         <Empty title="No GPUs reported yet">
-          GPU Lens has not received telemetry from any source. Open <b>Check Everything</b> to see what is missing, or start the Live Lab
+          GPU Lens has not received telemetry from any source. Open <b>Sources → Checks</b> to see what is missing, or start the Live Lab
           emulator (<span className="mono">python3 scripts/live_lab.py</span>) to try the console without hardware.
         </Empty>
       </div>

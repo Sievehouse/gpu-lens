@@ -14,7 +14,7 @@ function money(v: number | null | undefined, currency = 'USD'): string {
   return (currency === 'USD' ? '$' : '') + v.toFixed(2);
 }
 
-/** The GPU burn & waste KPI strip, shown on Command Center and Capacity. */
+/** The GPU burn & waste KPI strip, shown on Overview and Capacity. */
 export function BurnStrip(props: { burn: BurnReport | null }) {
   const [openCard, setOpenCard] = useState(false);
   const b = props.burn;

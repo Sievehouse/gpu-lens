@@ -106,7 +106,7 @@ To reach the fake DCGM exporter, port-forward it in a third terminal:
 kubectl -n gpu-operator port-forward svc/nvidia-dcgm-exporter 9400:9400
 ```
 
-Open <http://localhost:8080>, then **Check Everything** — Kubernetes and DCGM should both read `pass`.
+Open <http://localhost:8080>, then **Sources → Checks** — Kubernetes and DCGM should both read `pass`.
 
 ## 5. Crash a GPU pod on purpose
 
@@ -202,7 +202,7 @@ DCGM_EXP_GPU_HEALTH_STATUS{UUID="GPU-..."} 20
 Increment the XID total between two scrapes and crash a pod on that GPU within the correlation window
 (default 15 minutes before, 5 after). The verdict flips to **GPU hardware fault**.
 
-Note what the timeline then shows next to that event: `≈-90s (±5s)`, not `-90s`. GPU Lens discovered the
+Note what the timeline then shows next to that event: `≈ −1m 30s` with a ±5 s bound (a shaded bar on the swimlane, the footnote under it and the cell's tooltip), not a bare `-90s`. GPU Lens discovered the
 fault on a scrape, so it reports the uncertainty rather than a precision the pipeline cannot deliver.
 
 ## 7. Export a postmortem
@@ -242,10 +242,10 @@ rm -rf ./gpulens-timeline
 
 ## Troubleshooting
 
-**No GPUs in the console.** Check Everything will say which layer failed. The usual causes are the node
+**No GPUs in the console.** Sources → Checks will say which layer failed. The usual causes are the node
 label missing (step 3) or `kubectl proxy` not running.
 
-**Crash Timelines tab is not shown.** It only appears once GPU Lens can see GPU workloads: a standalone
+**Crashes is missing from the sidebar.** It only appears once GPU Lens can see GPU workloads: a standalone
 GPU host with no Kubernetes has no pods, so a crash feed could never populate there.
 
 **A timeline says "may be incomplete".** That is the point of the banner. Kubernetes deletes Warning

@@ -8,6 +8,29 @@ All notable changes to GPU Lens are documented here. The format follows
 The **GPU Crash Timeline** release: GPU Lens shifts from a general monitoring console to answering one
 question well — *a GPU workload just died; what happened, in one timeline?*
 
+### Changed
+
+#### Console layout
+- **One app shell for Go Live and the demo** (`web/src/shell.tsx`): a slim top bar (cluster or scenario,
+  live status, one open-incident button, plan badge, Re-check, and a ⋯ menu for pause/resume, JSON export,
+  theme and demo) and a sidebar grouped into *Monitor*, *Plan* and *Setup*. It replaces the centred
+  masthead, the 14-tab strip that wrapped onto two rows, and the floating **Go Live** and theme buttons
+  that covered page content.
+- **Fewer top-level pages.** Check Everything, Sources, Host Vitals and Connections are now tabs of
+  **Sources**; Thresholds and Rules are tabs of **Rules & thresholds**. Old `?live_tab=` links still open
+  the right tab. Zero counts are hidden in the sidebar.
+- **Calmer pages.** Cards instead of ruled sections, one sans-serif family (monospace only for IDs and
+  times), sentence-case labels, and the verdict banner shown on Overview only instead of on every page.
+  The demo's scenario description moved from every page to Overview; its "simulated" label is in the top bar.
+- **Crash view redesigned.** A swimlane (GPU, Container, Kubernetes on one time axis, a line at the crash,
+  shaded bars for timing uncertainty) above a compact event table. The precision bound is stated once per
+  crash instead of on every row, and is still in each `≈` cell's tooltip (ADR-007 unchanged). Live and
+  demo now share one renderer (`web/src/live/crashview.tsx`).
+- **No-GPU state is one card**: what each source returned and three next steps, instead of a warning,
+  eight empty tiles and four empty charts.
+- Overview shows four or five figures instead of eight; the demo overview's six tiles fit one row.
+- About 350 lines of CSS for removed elements deleted.
+
 ### Added
 
 #### Crash timeline
@@ -20,8 +43,8 @@ question well — *a GPU workload just died; what happened, in one timeline?*
   *residual* ("nothing else explained it"), because `pods/log` and `dmesg` are outside read-only RBAC and
   an application fault therefore cannot be positively confirmed.
 - **Honest timestamps.** Every timeline event carries `occurred_at`, `observed_at`, a `precision`
-  (`exact` or `poll_bounded`) and `uncertainty_seconds`. Faults discovered between two scrapes render as
-  `≈-90s (±5s)`, and when a fault's uncertainty window is wider than its lead on the crash the verdict's
+  (`exact` or `poll_bounded`) and `uncertainty_seconds`. Faults discovered between two scrapes are marked
+  `≈` with their bound (±5 s for DCGM), and when a fault's uncertainty window is wider than its lead on the crash the verdict's
   evidence strength is downgraded, with the reason stated. See ADR-007.
 - **Coverage gaps are surfaced, not hidden.** Periods where GPU Lens was down or a source was unreachable
   are recorded and shown on any timeline drawn across them, together with a note that Kubernetes deletes
@@ -47,7 +70,7 @@ question well — *a GPU workload just died; what happened, in one timeline?*
 #### FinOps
 - **GPU rate card** (`pricing.gpu_hourly_rates`) with H200/H100/A100/L40S/A10/L4/T4/V100/MI300X/MI250X/MI210
   defaults, matched case-insensitively by substring. Available on every tier.
-- **Burn & waste KPI strip** on Command Center and Capacity: idle GPU burn ($/hr and projected $/mo),
+- **Burn & waste KPI strip** on Overview and Capacity: idle GPU burn ($/hr and projected $/mo),
   crashed-run waste, top namespace by crash cost, and the rate card behind them.
 - An unpriced GPU model yields an **unknown** cost, never zero; those GPUs are counted and named so a low
   figure is never mistaken for low spend. Stale telemetry is a blind spot, not idle. The

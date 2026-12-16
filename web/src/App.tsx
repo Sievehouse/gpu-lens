@@ -1,5 +1,8 @@
 import { h, Fragment, useState, useEffect } from './jsx-runtime';
-import { renderSimTimelines } from './live/SimTimelineView';
+import { SimTimelines } from './live/SimTimelineView';
+import { NavGroup, PageHead, SeverityChip, Shell } from './shell';
+import { setLive } from './mode';
+import { themeMenuItem } from './theme';
 import {
   OverviewResponse,
   Incident,
@@ -95,12 +98,10 @@ export function App() {
 
   if (loading && !overview) {
     return (
-      <div className="main-container">
-        <div className="panel">
-          <div className="panel-title">Loading GPU Lens Diagnostics &amp; Telemetry...</div>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '8px' }}>
-            Evaluating normalized cluster snapshot against deterministic rule registry.
-          </p>
+      <div className="boot">
+        <div className="card empty-card">
+          <h1 className="card-title">Loading the demo…</h1>
+          <p className="muted">Evaluating the recorded cluster snapshot against the deterministic rule registry.</p>
         </div>
       </div>
     );
@@ -108,13 +109,11 @@ export function App() {
 
   if (errorMsg) {
     return (
-      <div className="main-container">
-        <div className="panel" style={{ borderColor: 'var(--status-critical)' }}>
-          <div className="panel-title" style={{ color: '#fca5a5' }}>Backend Diagnostic API Error</div>
-          <p style={{ marginTop: '8px' }} className="mono">{errorMsg}</p>
-          <button className="btn btn-primary" style={{ marginTop: '12px' }} onClick={() => loadAllData()}>
-            Retry Collection
-          </button>
+      <div className="boot">
+        <div className="card empty-card">
+          <h1 className="card-title">Cannot load the demo</h1>
+          <p className="mono">{errorMsg}</p>
+          <div className="row-gap"><button className="btn btn-primary" onClick={() => loadAllData()}>Retry</button></div>
         </div>
       </div>
     );
@@ -141,156 +140,121 @@ export function App() {
   });
 
   const isSimulated = overview.data_mode === 'simulated_fixture';
+  const counts = overview.active_incident_counts || { critical: 0, warning: 0, inconclusive: 0 };
+
+  const nav: NavGroup[] = [
+    {
+      label: 'Monitor',
+      items: [
+        { key: 'overview', label: 'Overview' },
+        { key: 'timelines', label: 'Crashes' },
+        { key: 'incidents', label: 'Incidents', count: incidents.length || null, tone: counts.critical ? 'critical' : counts.warning ? 'warning' : '', also: ['incident_detail'] },
+      ],
+    },
+    { label: 'Plan', items: [{ key: 'capacity', label: 'Capacity' }] },
+    {
+      label: 'Setup',
+      items: [
+        { key: 'sources', label: 'Data sources', count: (overview.sources || []).length },
+        { key: 'rules', label: 'Rules', count: rulesList.length },
+      ],
+    },
+  ];
+
+  const pages: Record<TabKey, [string, any]> = {
+    overview: ['Overview', <span>{overview.cluster_name} · snapshot <span className="mono">{overview.collected_at}</span> · read-only</span>],
+    timelines: ['Crashes', 'GPU workloads that exited, with their GPU, container and Kubernetes events on one timeline'],
+    incidents: ['Incidents', 'What the six deterministic rules found in this scenario'],
+    incident_detail: ['Incident detail', null],
+    capacity: ['Capacity & utilization', null],
+    sources: ['Data sources', null],
+    rules: ['Rules', 'Six deterministic rules, evaluated against every snapshot'],
+  };
+  const [pageTitle, pageSub] = pages[activeTab] || pages.overview;
 
   return (
-    <div>
-      {/* Top Banner Visibly Distinguishing Simulated Fixture Data vs Live Telemetry */}
-      <div className="sim-banner">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <span className="sim-badge">
-            {isSimulated ? 'SIMULATED OFFLINE FIXTURE DATA' : 'LIVE INFRASTRUCTURE TELEMETRY'}
-          </span>
-          <span style={{ color: '#cbd5e1' }}>
-            {isSimulated
-              ? 'Deterministic offline demonstration — zero AI APIs, zero GPU hardware required. All findings are produced by explicit rule evaluation.'
-              : 'Connected to read-only Kubernetes & Prometheus endpoints.'}
-          </span>
-        </div>
-        <div className="scenario-bar">
-          <label style={{ color: '#93c5fd', fontWeight: 600, fontSize: '12px' }}>
-            Active Scenario:
-          </label>
-          <select
-            className="scenario-select"
-            value={selectedScenarioId}
-            onChange={handleScenarioChange}
-          >
+    <Shell
+      context={
+        <label className="app-scenario">
+          <span className="sr-only">Demo scenario</span>
+          <select className="input app-select" value={selectedScenarioId} onChange={handleScenarioChange} title="Pick a recorded demo scenario">
             {scenarios.map((s) => (
               <option key={s.id} value={s.id} selected={s.id === selectedScenarioId}>
                 {s.name}
               </option>
             ))}
           </select>
+        </label>
+      }
+      status={
+        <span
+          className={'status-pill ' + (isSimulated ? 'is-demo' : 'is-live')}
+          title={isSimulated
+            ? 'Deterministic offline demonstration: zero AI APIs, zero GPU hardware. Every finding comes from explicit rule evaluation.'
+            : 'Connected to read-only Kubernetes and Prometheus endpoints.'}
+        >
+          <span className="status-dot" />
+          {isSimulated ? 'Demo data · simulated' : 'Live telemetry'}
+        </span>
+      }
+      actions={
+        <Fragment>
+          <SeverityChip critical={counts.critical || 0} warning={counts.warning || 0} inconclusive={counts.inconclusive || 0} onClick={() => setActiveTab('incidents')} />
+          <button className="btn btn-primary" onClick={() => setLive(true)} title="Switch to live telemetry from this machine and your GPU infrastructure">Go live</button>
+        </Fragment>
+      }
+      menu={[themeMenuItem(), { label: 'Go live', onClick: () => setLive(true) }]}
+      nav={nav}
+      active={activeTab}
+      onNav={(k) => setActiveTab(k as TabKey)}
+      navFooter={<button className="nav-demo" onClick={() => setLive(true)}>Switch to live data →</button>}
+      footer={
+        <Fragment>
+          Simulated offline fixture data. Read-only by construction: GPU Lens never writes to your cluster.
+        </Fragment>
+      }
+    >
+      <PageHead
+        title={pageTitle}
+        sub={pageSub}
+        right={activeTab === 'incident_detail' ? <button className="btn" onClick={() => setActiveTab('incidents')}>Back to incidents</button> : null}
+      />
+
+      {activeTab === 'overview' ? (
+        <div className="stack">
+          <div className="scenario-context-card">
+            <div>
+              <div className="scenario-name">{overview.scenario_name}</div>
+              <div className="scenario-desc">{overview.scenario_description}</div>
+            </div>
+          </div>
+          <div className={`health-banner ${overview.fleet_health_status}`}>
+            <div className="health-line">
+              <span className={`badge ${overview.fleet_health_status}`}>{overview.fleet_health_status.replace(/_/g, ' ')}</span>
+              <strong>{overview.fleet_health_headline}</strong>
+            </div>
+          </div>
+          {renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab)}
         </div>
-      </div>
-
-      {/* Main Navigation Header */}
-      <header className="top-header">
-        <div className="brand-group">
-          <div className="brand-logo">GL</div>
-          <div>
-            <div className="brand-title">GPU Lens</div>
-            <div className="brand-subtitle">
-              GPU Fleet Reliability &amp; Capacity Intelligence · Cluster:{' '}
-              <span className="mono" style={{ color: '#e2e8f0' }}>{overview.cluster_name}</span>
-            </div>
-          </div>
-        </div>
-
-        <nav className="nav-tabs">
-          <button
-            className={`nav-tab ${activeTab === 'overview' ? 'active' : ''}`}
-            onClick={() => setActiveTab('overview')}
-          >
-            Overview
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'timelines' ? 'active' : ''}`}
-            onClick={() => setActiveTab('timelines')}
-          >
-            Crash Timelines
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'incidents' ? 'active' : ''}`}
-            onClick={() => setActiveTab('incidents')}
-          >
-            Incidents <span className="tab-count">{incidents.length}</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'incident_detail' ? 'active' : ''}`}
-            onClick={() => setActiveTab('incident_detail')}
-          >
-            Incident Detail
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'capacity' ? 'active' : ''}`}
-            onClick={() => setActiveTab('capacity')}
-          >
-            Capacity &amp; Utilization
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'sources' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sources')}
-          >
-            Data Sources <span className="tab-count">{(overview.sources || []).length}</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'rules' ? 'active' : ''}`}
-            onClick={() => setActiveTab('rules')}
-          >
-            Rules Registry <span className="tab-count">{rulesList.length}</span>
-          </button>
-        </nav>
-      </header>
-
-      <main className="main-container">
-        {/* Scenario Context Card */}
-        <div className="scenario-context-card">
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '14px', color: '#f8fafc' }}>
-              {overview.scenario_name}
-            </div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '13px', marginTop: '2px' }}>
-              {overview.scenario_description}
-            </div>
-          </div>
-          <div style={{ textAlign: 'right', minWidth: '210px' }}>
-            <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-              Snapshot Time: {overview.collected_at}
-            </div>
-            <div style={{ marginTop: '4px' }}>
-              <span className="badge healthy">Read-Only Enforced</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Fleet Status Banner */}
-        <div className={`health-banner ${overview.fleet_health_status}`}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span className={`badge ${overview.fleet_health_status}`}>
-                {overview.fleet_health_status.replace(/_/g, ' ')}
-              </span>
-              <strong style={{ fontSize: '14.5px' }}>{overview.fleet_health_headline}</strong>
-            </div>
-          </div>
-          <div className="mono" style={{ fontSize: '12px' }}>
-            Critical: {overview.active_incident_counts?.critical || 0} · Warning:{' '}
-            {overview.active_incident_counts?.warning || 0} · Inconclusive:{' '}
-            {overview.active_incident_counts?.inconclusive || 0}
-          </div>
-        </div>
-
-        {activeTab === 'overview' && renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab)}
-        {activeTab === 'timelines' && renderSimTimelines(overview.scenario_id || '')}
-        {activeTab === 'incidents' &&
-          renderIncidentsTab(
-            filteredIncidents,
-            severityFilter,
-            setSeverityFilter,
-            categoryFilter,
-            setCategoryFilter,
-            searchQuery,
-            setSearchQuery,
-            openIncidentDetail
-          )}
-        {activeTab === 'incident_detail' &&
-          renderIncidentDetailTab(selectedIncident, incidents, openIncidentDetail)}
-        {activeTab === 'capacity' && renderCapacityTab(cap)}
-        {activeTab === 'sources' && renderSourcesTab(overview, sourcesDetail)}
-        {activeTab === 'rules' && renderRulesTab(rulesList)}
-      </main>
-    </div>
+      ) : null}
+      {activeTab === 'timelines' && <SimTimelines scenarioID={overview.scenario_id || ''} />}
+      {activeTab === 'incidents' &&
+        renderIncidentsTab(
+          filteredIncidents,
+          severityFilter,
+          setSeverityFilter,
+          categoryFilter,
+          setCategoryFilter,
+          searchQuery,
+          setSearchQuery,
+          openIncidentDetail
+        )}
+      {activeTab === 'incident_detail' &&
+        renderIncidentDetailTab(selectedIncident, incidents, openIncidentDetail)}
+      {activeTab === 'capacity' && renderCapacityTab(cap)}
+      {activeTab === 'sources' && renderSourcesTab(overview, sourcesDetail)}
+      {activeTab === 'rules' && renderRulesTab(rulesList)}
+    </Shell>
   );
 }
 
@@ -303,16 +267,11 @@ function renderOverviewTab(
 ) {
   return (
     <div>
-      {/* KPI Summary Cards */}
+      {/* KPI Summary Cards: short values, the detail goes in the line underneath */}
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">Total Reported GPU Capacity</div>
-          <div className="kpi-value">
-            {cap.total_allocatable_gpus} / {cap.total_capacity_gpus}{' '}
-            <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-secondary)' }}>
-              Allocatable
-            </span>
-          </div>
+          <div className="kpi-label">GPUs allocatable</div>
+          <div className="kpi-value">{cap.total_allocatable_gpus} <span className="kpi-of">of {cap.total_capacity_gpus}</span></div>
           <div className="kpi-sub">
             {cap.unavailable_hardware_gpus > 0
               ? `${cap.unavailable_hardware_gpus} GPU(s) de-allocated by device plugin`
@@ -321,53 +280,44 @@ function renderOverviewTab(
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Allocated vs Free GPUs</div>
-          <div className="kpi-value">
-            {cap.total_allocated_gpus} Allocated · {cap.total_free_allocatable_gpus} Free
-          </div>
-          <div className="kpi-sub">
-            Pending GPU Requests: <strong>{cap.pending_requested_gpus} GPUs</strong>
-          </div>
+          <div className="kpi-label">GPUs in use</div>
+          <div className="kpi-value">{cap.total_allocated_gpus} <span className="kpi-of">· {cap.total_free_allocatable_gpus} free</span></div>
+          <div className="kpi-sub">{cap.pending_requested_gpus} requested by pending pods</div>
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Active Diagnostic Findings</div>
+          <div className="kpi-label">Open incidents</div>
           <div className="kpi-value">{incidents.length}</div>
           <div className="kpi-sub">
-            {overview.active_incident_counts?.critical || 0} critical,{' '}
-            {overview.active_incident_counts?.warning || 0} warning,{' '}
+            {overview.active_incident_counts?.critical || 0} critical · {overview.active_incident_counts?.warning || 0} warning ·{' '}
             {overview.active_incident_counts?.inconclusive || 0} inconclusive
           </div>
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Cluster Mean GPU Utilization</div>
+          <div className="kpi-label">Mean utilization</div>
           <div className="kpi-value">
             {cap.cluster_mean_gpu_util_percent !== undefined && cap.cluster_mean_gpu_util_percent !== null
               ? `${cap.cluster_mean_gpu_util_percent}%`
-              : 'N/A (Stale)'}
+              : 'Stale'}
           </div>
           <div className="kpi-sub">
-            Mean VRAM Used:{' '}
+            VRAM{' '}
             {cap.cluster_mean_fb_used_percent !== undefined && cap.cluster_mean_fb_used_percent !== null
-              ? `${cap.cluster_mean_fb_used_percent}%`
-              : 'N/A'}
+              ? `${cap.cluster_mean_fb_used_percent}% used`
+              : 'unknown'}
           </div>
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Low-Util GPU-Hours (&lt;15%)</div>
-          <div className="kpi-value">{cap.observed_low_util_gpu_hours} GPU-h</div>
-          <div className="kpi-sub">
-            Out of {cap.total_observed_allocated_gpu_hours} mapped GPU-h observed
-          </div>
+          <div className="kpi-label">Low-use GPU-hours (&lt;15%)</div>
+          <div className="kpi-value">{cap.observed_low_util_gpu_hours} <span className="kpi-of">GPU-h</span></div>
+          <div className="kpi-sub">of {cap.total_observed_allocated_gpu_hours} mapped GPU-h observed</div>
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Telemetry &amp; Pod Attribution</div>
-          <div className="kpi-value">
-            {cap.telemetry_fresh_gpus} Fresh / {cap.telemetry_stale_gpus} Stale
-          </div>
+          <div className="kpi-label">Telemetry</div>
+          <div className="kpi-value">{cap.telemetry_fresh_gpus} <span className="kpi-of">fresh · {cap.telemetry_stale_gpus} stale</span></div>
           <div className="kpi-sub">
             {cap.unmapped_allocated_gpus > 0
               ? `${cap.unmapped_allocated_gpus} allocated GPU(s) missing pod labels`
@@ -386,9 +336,9 @@ function renderOverviewTab(
         {/* Active Incidents Table */}
         <div className="panel">
           <div className="panel-header">
-            <div className="panel-title">Active Diagnostic Incidents ({incidents.length})</div>
-            <button className="btn" onClick={() => setActiveTab('incidents')}>
-              View All / Filter
+            <div className="panel-title">Open incidents ({incidents.length})</div>
+            <button className="link-btn" onClick={() => setActiveTab('incidents')}>
+              View all
             </button>
           </div>
           {incidents.length === 0 ? (
@@ -424,7 +374,7 @@ function renderOverviewTab(
                         </div>
                       )}
                     </td>
-                    <td className="mono">{inc.rule_id}</td>
+                    <td className="mono nowrap">{inc.rule_id}</td>
                     <td>
                       <div style={{ fontWeight: 700, color: '#f8fafc' }}>{inc.title}</div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: '2px' }}>
@@ -458,9 +408,9 @@ function renderOverviewTab(
         <div>
           <div className="panel">
             <div className="panel-header">
-              <div className="panel-title">Node GPU Capacity &amp; Health Summary</div>
-              <button className="btn" onClick={() => setActiveTab('capacity')}>
-                Capacity Report
+              <div className="panel-title">Nodes</div>
+              <button className="link-btn" onClick={() => setActiveTab('capacity')}>
+                Capacity report
               </button>
             </div>
             <table className="data-table">
@@ -635,7 +585,7 @@ export function renderIncidentsTab(
                     <span className={`badge ${inc.eval_status}`}>{inc.eval_status}</span>
                   </div>
                 </td>
-                <td className="mono">
+                <td className="mono nowrap">
                   <div>{inc.rule_id}</div>
                   <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                     {inc.category}

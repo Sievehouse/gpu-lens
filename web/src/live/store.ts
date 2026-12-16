@@ -243,7 +243,7 @@ export interface TimelineStore {
   notice: string;
   loading: boolean;
   lastFetchAt: number;
-  focus: boolean; // the Crash Timelines tab is open
+  focus: boolean; // the Crashes page is open
   filters: TimelineFilters;
 }
 

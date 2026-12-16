@@ -2,7 +2,7 @@
 
 Thank you for helping! GPU Lens is small enough that one pull request can make a real difference. The most valuable
 contributions right now are **reports from real hardware**: run Go Live on your machine or cluster and open an issue
-with a screenshot of the *Check Everything* tab.
+with a screenshot of the *Sources → Checks* page.
 
 ## Ground rules
 
