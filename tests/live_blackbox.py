@@ -62,6 +62,37 @@ def call(base, method, path, body=None, headers=None, raw_ct=True):
             return e.code, {"raw": raw[:200].decode("utf-8", "replace")}
 
 
+# The multi-cluster fleet is a licensed feature. To keep testing fleet *aggregation* end to end rather
+# than only the gate, the Go runtime is handed a licence minted here with its own throwaway keypair; the
+# public half is passed through GPULENS_LICENSE_PUBLIC_KEY so no release key is involved. The Python
+# runtime does not implement licensing (ARCHITECTURE.md, ADR-005 amendment), so it needs none.
+def mint_dev_license(kind):
+    if kind != "go":
+        return {}
+    try:
+        out = subprocess.run([shutil.which("go") or "go", "run", "./cmd/licensegen", "-keygen"],
+                             cwd=ROOT, capture_output=True, text=True, timeout=180)
+        if out.returncode != 0:
+            return {}
+        pub = priv = ""
+        for line in out.stdout.splitlines():
+            if line.strip().startswith("public"):
+                pub = line.split(":", 1)[1].strip()
+            elif line.strip().startswith("private"):
+                priv = line.split(":", 1)[1].strip()
+        if not pub or not priv:
+            return {}
+        key = subprocess.run([shutil.which("go") or "go", "run", "./cmd/licensegen", "-private", priv,
+                              "-org", "GPU Lens black-box test", "-tier", "pro", "-nodes", "16",
+                              "-clusters", "4", "-retention", "90", "-days", "1"],
+                             cwd=ROOT, capture_output=True, text=True, timeout=180)
+        if key.returncode != 0 or not key.stdout.strip():
+            return {}
+        return {"GPULENS_LICENSE_PUBLIC_KEY": pub, "GPULENS_LICENSE_KEY": key.stdout.strip()}
+    except Exception:
+        return {}
+
+
 class Server:
     def __init__(self, kind, extra_args=(), env=None):
         self.kind, self.port = kind, free_port()
@@ -424,9 +455,35 @@ def scenario_persistence_fleet(kind):
         st = s.state()
         check(st["thresholds"]["temp_critical_celsius"] == 91 and st["persistence"]["enabled"] and st["persistence"]["loaded_at"], "override restored after restart")
         peer = Server(kind, ["--mode", "live", "--nvidia-smi-path", FAKE_SMI, "--no-amd-smi", "--no-host-vitals", "--live-interval", "1", "--cluster-name", "gpu-box"])
+
+        # Unlicensed first: the fleet must refuse to poll the peer, and must say why rather than
+        # quietly dropping a peer the operator configured.
+        if kind == "go":
+            free_hub = Server(kind, ["--no-nvidia-smi", "--no-amd-smi", "--no-host-vitals",
+                                     "--peer", f"box={peer.base}", "--fleet-interval", "1"])
+            try:
+                time.sleep(1.5)
+                fv0 = call(free_hub.base, "GET", "/api/v1/fleet")[1]
+                m0 = {x["name"]: x for x in fv0.get("members", [])}
+                box0 = m0.get("box", {})
+                check(box0.get("reachable") is False and box0.get("license_limited") is True,
+                      f"free tier does not poll a second cluster: {box0}")
+                check("Pro licence" in (box0.get("error") or "") and "Pro licence" in (fv0.get("note") or ""),
+                      "the fleet view explains the licence limit instead of hiding the peer")
+                check(fv0.get("cluster_cap") == 1, f"free cluster cap is 1, got {fv0.get('cluster_cap')}")
+            finally:
+                free_hub.close()
+
+        lic_env = mint_dev_license(kind)
         hub = Server(kind, ["--no-nvidia-smi", "--no-amd-smi", "--no-host-vitals", "--peer", f"box={peer.base}", "--peer", "gone=http://127.0.0.1:1",
-                            "--fleet-interval", "1"])
+                            "--fleet-interval", "1"], env=lic_env)
         try:
+            if kind == "go":
+                lic = call(hub.base, "GET", "/api/v1/live/license")[1]
+                check(lic.get("valid") is True and lic.get("tier") == "pro",
+                      f"the minted development licence is accepted offline: {lic.get('reason')}")
+                check(lic.get("features", {}).get("multi_cluster") is True, "Pro grants the multi-cluster fleet")
+                check(lic.get("features", {}).get("sso") is False, "SSO stays Enterprise-only")
             fv = {}
             end = time.time() + 20
             while time.time() < end:

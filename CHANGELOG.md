@@ -3,6 +3,95 @@
 All notable changes to GPU Lens are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+The **GPU Crash Timeline** release: GPU Lens shifts from a general monitoring console to answering one
+question well — *a GPU workload just died; what happened, in one timeline?*
+
+### Added
+
+#### Crash timeline
+- **Crash Timelines** view: for every GPU workload that crashed, the container exit, the Kubernetes
+  warning events and the DCGM fault counters around it, on one chronological timeline with a
+  deterministic root-cause verdict. Split-pane crash feed and detail, search, filter chips,
+  namespace/node filters, a per-event raw-detail drawer and a time-window selector.
+- **Deterministic root-cause ladder**, in strict order: GPU hardware fault → container OOMKilled →
+  Kubernetes eviction / node failure → application or CUDA error. The last bucket is reported as a
+  *residual* ("nothing else explained it"), because `pods/log` and `dmesg` are outside read-only RBAC and
+  an application fault therefore cannot be positively confirmed.
+- **Honest timestamps.** Every timeline event carries `occurred_at`, `observed_at`, a `precision`
+  (`exact` or `poll_bounded`) and `uncertainty_seconds`. Faults discovered between two scrapes render as
+  `≈-90s (±5s)`, and when a fault's uncertainty window is wider than its lead on the crash the verdict's
+  evidence strength is downgraded, with the reason stated. See ADR-007.
+- **Coverage gaps are surfaced, not hidden.** Periods where GPU Lens was down or a source was unreachable
+  are recorded and shown on any timeline drawn across them, together with a note that Kubernetes deletes
+  warning events about an hour after they fire.
+- **`internal/timelinestore`**: append-only event buffer, one JSON-lines segment per UTC day, short-window
+  deduplication against scrape-loop flooding, and expiry by unlinking whole segments. Still zero external
+  Go dependencies. See ADR-006.
+- `GET /api/v1/live/timelines`, `/timelines/{id}`, `/timelines/{id}/export`, and the same under
+  `/api/v1/timelines` for the offline simulation.
+
+#### Collection
+- **`amd.com/gpu` is now recognised.** Pods and nodes requesting AMD GPUs were previously dropped by
+  `normalizePod`, so AMD workloads never reached capacity, incidents or crash timelines.
+- **Per-container terminations.** Both `state.terminated` and `lastState.terminated` are captured for
+  every container, not just the pod's single most recent termination.
+- **DCGM fault transitions** with counter-reset detection: `DCGM_EXP_XID_ERRORS_TOTAL` and
+  `DCGM_EXP_CLOCK_EVENTS_TOTAL` are new mapping entries, ECC double-bit, PCIe replay, NVLink CRC and
+  remapped rows are tracked as deltas, and an exporter restart (counters dropping to zero) is treated as
+  a reset rather than reported as a burst of new faults. The first scrape of a session only seeds
+  baselines.
+- Known XID codes carry their meaning, for RMA tickets.
+
+#### FinOps
+- **GPU rate card** (`pricing.gpu_hourly_rates`) with H200/H100/A100/L40S/A10/L4/T4/V100/MI300X/MI250X/MI210
+  defaults, matched case-insensitively by substring. Available on every tier.
+- **Burn & waste KPI strip** on Command Center and Capacity: idle GPU burn ($/hr and projected $/mo),
+  crashed-run waste, top namespace by crash cost, and the rate card behind them.
+- An unpriced GPU model yields an **unknown** cost, never zero; those GPUs are counted and named so a low
+  figure is never mistaken for low spend. Stale telemetry is a blind spot, not idle. The
+  reserved-capacity caveat travels with the figure rather than sitting in a tooltip.
+- **Redacted postmortem export** (Markdown / JSON): summary, verdict and basis, chronological event table
+  with error bars, GPU/node details, hardware-evidence block for RMA tickets, coverage gaps, and a
+  "how to read this report" section. Credential-shaped substrings are stripped from every free-text field.
+- **Weekly waste & crash digest** for Slack and webhooks (`-weekly-digest-hours`), with the period clamped
+  to actual retention rather than claiming a week it did not observe.
+
+#### Licensing
+- **Offline Ed25519 licence verification** (`GPULENS_LICENSE_KEY`, `-license-key-file`, `license_key`).
+  No phone-home, no telemetry, no activation. A missing, malformed, tampered or expired key runs in Free
+  mode with a plain-language reason and never stops startup.
+- `GET /api/v1/live/license`, a Licence tab and a top-bar plan badge.
+- `cmd/licensegen` plus `make license-keygen` / `make license-key` for development keypairs and keys.
+- An instance over its licensed node count is **reported, never degraded**.
+
+#### Docs, fixtures and tests
+- `docs/CRASH_TIMELINE.md`, `docs/LICENSING.md`, and `docs/FAKE_GPU_DEMO.md` (end-to-end on a CPU-only
+  laptop with `kind` + `run-ai/fake-gpu-operator`).
+- `fixtures/scenario_7_crash_timeline.json`: a full multi-source crash (thermal throttle → PCIe replay
+  spike → XID 79 → health FAIL → exit 1 → BackOff → NodeNotReady) alongside a contrasting OOMKill on
+  healthy GPUs, so the whole feature is demoable with no GPUs.
+- ADR-006 to ADR-009 in `ARCHITECTURE.md`.
+- New test suites for the event store, licence verification, the correlator, cost attribution, the
+  postmortem exporter, AMD pod parsing, container-termination capture and DCGM fault transitions.
+
+### Changed
+- **Breaking for existing users: the multi-cluster fleet now needs a licence.** Configured peers beyond
+  the licensed cluster count are no longer polled. They remain visible and are labelled as
+  licence-limited with the reason, rather than disappearing. Single-instance use is unaffected.
+- The **Crash Timelines** tab is only shown once GPU Lens can see GPU workloads: a standalone GPU host
+  with no Kubernetes has no pods, so the feed could never populate there.
+- `tests/live_blackbox.py` parity between the Go and Python runtimes is now scoped to the routes that
+  existed before this release; the Python runtime does not implement the crash timeline, burn or
+  licensing (ADR-005 amendment).
+
+### Notes
+- The crash timeline is kept in memory unless `-timeline-dir` is set, and the console says so rather than
+  letting you assume it survives a restart.
+- Collection is still poll-based. Kubernetes watch streams would materially improve timeline fidelity and
+  need no RBAC change — `watch` is already granted in both manifests — and are the next step.
+
 ## [0.2.0]
 
 ### Added

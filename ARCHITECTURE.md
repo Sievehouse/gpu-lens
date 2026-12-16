@@ -146,6 +146,43 @@ Every entity in `ClusterSnapshot` uses explicit keys so correlation across layer
 - **Context**: GPU Lens is architected in Go (`cmd/gpulens`, `internal/...`) with a React + TypeScript frontend (`web/`). Engineers reviewing or running the project in restricted CI/sandbox environments without an installed Go compiler or live GPU cluster still need to run the full test suite, build the TypeScript UI, start the server, and inspect live scenarios.
 - **Decision**: Keep the Go backend free of heavy CGo or external router dependencies so `go test ./...` and `go build ./cmd/gpulens` compile cleanly with standard Go, and provide a 1:1 local runtime & verification suite (`scripts/local_runtime_server.py` and `scripts/run_verification_suite.py`) that consumes the exact same `fixtures/*.json`, `config/*.yaml`, SQLite schema, and compiled `web/dist/` bundle when `go` is absent on the host.
 - **Consequences**: Guarantees 100% offline reproducibility across both standard Go development workstations/Docker environments and air-gapped sandbox VMs.
+- **Amendment (crash timeline release)**: Parity is now **scoped to the routes that existed when this ADR was written**. The Python runtime continues to serve the simulation and the basic live console, and `tests/live_blackbox.py` still asserts byte-level parity for those routes against both servers. It does **not** implement the crash timeline, the FinOps burn report or licensing: those routes return `404` from the Python runtime with a message naming the Go binary. The alternative — reimplementing an event store, a correlator, a cost model and Ed25519 verification twice in two languages and keeping them byte-identical — would have doubled the surface for every future change to buy portability for features whose value is durability across restarts, which the harness was never meant to provide.
+
+---
+
+### ADR-006: Append-Only Day Segments for the Crash Timeline, Not the Incident Store
+
+- **Context**: The crash timeline needs a rolling event buffer with 24-hour (Free) to 90-day (licensed) retention. The obvious home was `internal/store`, which already persists incidents.
+- **Decision**: A new package, `internal/timelinestore`, with an append-only log split into one JSON-lines file per UTC day. Appends touch only the current segment; expiry unlinks whole files; reads are served from an in-memory copy of the retention window, rebuilt from the segments at startup.
+- **Why not `internal/store`**: `IncidentStore.UpsertBatch` re-marshals and rewrites its entire JSON file on every call, which happens on every collection tick. That is fine for a few dozen open incidents and catastrophic for a retention window measured in days — one node crash-looping every 30 seconds produces roughly a quarter of a million events over 90 days, and rewriting all of them every two seconds would dominate the process.
+- **Why not SQLite**: `go.mod` has no `require` block at all; the entire backend is standard library. Adding `modernc.org/sqlite` (~4 MB) or a cgo driver to store an append-only event log would trade the project's single-static-binary property for a query engine the access pattern does not need. Every read is "events in a time range", which a sorted slice answers.
+- **Consequences**: Expiring a day of history costs one `unlink`. A corrupt trailing line from a hard kill is skipped on load rather than being fatal. A cross-day query reads at most two files. The store holds its own mutex and never calls back into the live engine, so the lock order is always engine → store and a deadlock is unreachable.
+
+---
+
+### ADR-007: Two Timestamps and an Error Bar on Every Timeline Event
+
+- **Context**: GPU Lens collects by polling. `refreshPeriodLocked` floors Kubernetes at 15 s and DCGM at 5 s, and dcgm-exporter has its own collection interval on top of that. A crash timeline that renders "−3 s" for a fault it learned about twenty seconds late states a precision the pipeline cannot deliver.
+- **Decision**: Every `TimelineEvent` carries `OccurredAt`, `ObservedAt`, a `Precision` (`exact` | `poll_bounded`) and `UncertaintySeconds`. Container terminations and Kubernetes events are `exact` — the kubelet and API server report the instant itself. GPU faults inferred from a change between two scrapes are `poll_bounded` with the scrape gap as their uncertainty, and the console renders them as `≈−90s (±5s)`.
+- **Consequence beyond display**: when a fault's uncertainty window is wider than its lead on the crash, the correlator cannot prove the fault came first, so it downgrades the verdict's evidence strength and says so in the basis text. Rejected alternative: showing the observation time as if it were the occurrence time, which is what every ad-hoc Grafana correlation does and is exactly the guesswork ADR-001 and the project's "missing data is never healthy" rule exist to avoid.
+
+---
+
+### ADR-008: The Crash Correlator Projects Over the Event Store; It Is Not a Second Rule Engine
+
+- **Context**: `GPU-CORR-004` already correlates container terminations with GPU and node signals inside a `[-CorrelationLeadMinutes, +CorrelationLagMinutes]` window and emits a chronological `TimelineEntry` list with supporting *and* contradicting evidence.
+- **Decision**: `internal/live/timeline.go` reuses those same thresholds and does not re-derive correlation logic. `GPU-CORR-004` keeps owning the incident; the crash timeline adds what a rule evaluation cannot give — a durable, replayable record that survives the crash, the restart and the pod being garbage-collected, plus a ranked root cause, a cost and an export.
+- **Consequences**: GPU Lens can never show two different answers to "what happened around this crash". Changing the correlation window changes both. The root-cause verdict is graded with the existing `EvidenceStrength` rubric rather than a percentage, per ADR-002.
+- **Known limit, stated rather than hidden**: the ladder's fourth bucket, *application or CUDA runtime error*, is a **residual**. `pods/log` is deliberately absent from the read-only RBAC and `dmesg` needs host privileges, so an application fault can be reached by elimination but never confirmed. The only log-like signal available is `state.terminated.message`, the tail the kubelet captures, and it is shown when present.
+
+---
+
+### ADR-009: Offline Ed25519 Licensing, Never Fatal, Never Degrading Monitoring
+
+- **Context**: An open-core split needs a way to record what an organization has paid for, in a product whose hard constraints forbid SaaS telemetry and phone-home checks.
+- **Decision**: An Ed25519 signature check against a public key compiled in at link time. No network call exists in the licence path. A missing, malformed, tampered or expired key resolves to Free with a plain-language reason surfaced in the console and the startup log, and never stops startup.
+- **Explicitly not enforced**: an instance over its licensed node count is *reported* (`over_node_limit`), never degraded. Withdrawing an operator's visibility over a billing question — most likely during the incident that pushed them over the limit — is not a trade this project will make. The GPU rate card is likewise ungated, because cost estimates are useless until real rates are configured.
+- **Honest about its own strength**: GPU Lens is Apache-2.0, so the verification code ships in the tree the customer compiles. This is a licence, not copy protection, and `docs/LICENSING.md` says so to the reader rather than implying otherwise.
 
 ---
 
@@ -162,6 +199,9 @@ Go Live adds a second, isolated path next to the fixture demo. The demo (`/api/v
                                                    (open → tracked → resolved), history ring, activity log, preflight
 ```
 
+- **`internal/timelinestore`** — the crash-timeline event buffer (ADR-006). Append-only UTC day segments, own mutex, dedup window, prune by unlinking whole files.
+- **`internal/license`** — offline Ed25519 entitlement resolution (ADR-009). `cmd/licensegen` mints keypairs and keys.
+- **`internal/live/timeline.go`, `timeline_engine.go`, `cost.go`, `postmortem.go`, `digest.go`** — the correlator (ADR-008), its engine wiring, the rate-card cost model and the redacted postmortem export.
 - **`internal/live`** — `collect.go` (source scheduling and state machine: pending → connected / degraded / unreachable / not_found / disabled / error), `merge.go` (per-UUID observation merge, inferred nodes and host-process pods, windowed low-utilisation input), `lifecycle.go` (incident tracking, history, activity diffing), `preflight.go` (the checklist), `view.go` (payload). The rules and capacity calculator are the *same* `internal/rules` and `internal/capacity` code the demo uses; the engine only builds a `ClusterSnapshot` from live observations.
 - **Epistemics preserved.** A GPU with no fresh sample is stale and is excluded from health verdicts and raises `GPU-FRESH-005`. A metric absent from every source is "not exported", never `0`. The low-utilisation window is built from real observation time (`anchorWindow` pins its ends so the capacity calculator and the rule agree) so a freshly-seen workload is not accused of being idle for an hour.
 - **Isolation of the UI.** The launcher is plain DOM outside `#root`; Go Live is the default view and the simulation is `?view=demo`; the root factory swaps `<LiveConsole/>` and `<App/>`. `App.tsx` only gained `export`s. A DOM-snapshot regression (125 states, loaded with `?view=demo`) against the original build proves the simulation is unchanged. The white theme is CSS only (`html[data-theme]`), including attribute-selector overrides for inline-styled text and SVG chart colours, so no markup differs between themes.
@@ -198,6 +238,7 @@ Go Live adds a second, isolated path next to the fixture demo. The demo (`/api/v
 | :-- | :-- | :-- |
 | Prometheus | instant query **and** `query_range` history backfill, scrape-target audit (`up`), clock-skew check | one instant query; those three checks report "Go-runtime feature" |
 | Rules / capacity | `internal/rules`, `internal/capacity` | the existing Python mirrors in `local_runtime_server.py` |
+| Crash timeline, FinOps burn, licensing | `/api/v1/live/timelines`, `/burn`, `/license` and `/api/v1/timelines` | not implemented; those routes `404` with a message naming the Go binary (ADR-005 amendment) |
 | Concurrency | goroutines, context cancellation | one daemon thread per source call, generation counter to discard stale results |
 | Kubernetes read-only stats | counted by the transport guard | counted by the transport guard |
 | Alerting, audit, roles, /metrics, AMD, durable state, fleet | `internal/alert`, `internal/audit`, `internal/api`, `internal/source`, `internal/live`, `internal/fleet` | the same features in `gpulens_live.py` and `local_runtime_server.py`; the black-box suite checks both |

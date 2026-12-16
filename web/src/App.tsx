@@ -1,4 +1,5 @@
 import { h, Fragment, useState, useEffect } from './jsx-runtime';
+import { renderSimTimelines } from './live/SimTimelineView';
 import {
   OverviewResponse,
   Incident,
@@ -14,7 +15,7 @@ import {
   fetchSources,
 } from './api';
 
-type TabKey = 'overview' | 'incidents' | 'incident_detail' | 'capacity' | 'sources' | 'rules';
+type TabKey = 'overview' | 'timelines' | 'incidents' | 'incident_detail' | 'capacity' | 'sources' | 'rules';
 
 function getInitialQueryParam(name: string, fallback: string): string {
   try {
@@ -194,6 +195,12 @@ export function App() {
             Overview
           </button>
           <button
+            className={`nav-tab ${activeTab === 'timelines' ? 'active' : ''}`}
+            onClick={() => setActiveTab('timelines')}
+          >
+            Crash Timelines
+          </button>
+          <button
             className={`nav-tab ${activeTab === 'incidents' ? 'active' : ''}`}
             onClick={() => setActiveTab('incidents')}
           >
@@ -265,6 +272,7 @@ export function App() {
         </div>
 
         {activeTab === 'overview' && renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab)}
+        {activeTab === 'timelines' && renderSimTimelines(overview.scenario_id || '')}
         {activeTab === 'incidents' &&
           renderIncidentsTab(
             filteredIncidents,

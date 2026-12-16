@@ -65,6 +65,7 @@ func TestHubAggregatesPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.SetClusterCap(-1) // aggregation behaviour, independent of licensing (see TestHubLicenseCapsPeers)
 	h.PollOnce(context.Background())
 	v := h.View()
 	if !v.Enabled || v.Totals.Members != 4 || v.Totals.Reachable != 2 || v.Totals.GPUsTotal != 12 || v.Totals.Critical != 1 {
@@ -96,5 +97,63 @@ func TestHubWithoutPeers(t *testing.T) {
 	}
 	if h.Enabled() || len(h.View().Members) != 0 || h.View().Note == "" {
 		t.Fatal("a hub without peers is disabled and explains how to add them")
+	}
+}
+
+// TestHubLicenseCapsPeers checks the Pro gate on the multi-cluster fleet: peers beyond the licensed
+// cluster count are not polled, and are reported as licence-limited rather than quietly disappearing.
+func TestHubLicenseCapsPeers(t *testing.T) {
+	a := summaryServer(t, live.Summary{Schema: live.SummarySchema, Cluster: "prod-a", Verdict: "ready", GPUsTotal: 8, GPUsFresh: 8,
+		Incidents: map[string]int{}}, "", "")
+	defer a.Close()
+	b := summaryServer(t, live.Summary{Schema: live.SummarySchema, Cluster: "prod-b", Verdict: "ready", GPUsTotal: 4, GPUsFresh: 4,
+		Incidents: map[string]int{}}, "", "")
+	defer b.Close()
+
+	peers, err := ParsePeers([]string{"a=" + a.URL, "b=" + b.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHub(nil, peers, time.Hour, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Free: one cluster in total, which the local instance occupies, so no peer is polled.
+	h.SetClusterCap(1)
+	h.PollOnce(context.Background())
+	v := h.View()
+	if v.ClusterCap != 1 || len(v.LicenseLimitedPeers) != 2 {
+		t.Fatalf("free tier should limit both peers: cap=%d limited=%v", v.ClusterCap, v.LicenseLimitedPeers)
+	}
+	for _, m := range v.Members {
+		if m.Reachable {
+			t.Fatalf("no peer should be polled on the free tier: %+v", m)
+		}
+		if !m.LicenseLimited {
+			t.Fatalf("a gated peer must say why: %+v", m)
+		}
+	}
+	if !strings.Contains(v.Note, "Pro licence") {
+		t.Fatalf("the fleet view must explain the limit, got %q", v.Note)
+	}
+
+	// Pro with two clusters: the local instance plus one peer.
+	h.SetClusterCap(2)
+	h.PollOnce(context.Background())
+	v = h.View()
+	if len(v.LicenseLimitedPeers) != 1 {
+		t.Fatalf("exactly one peer should remain limited, got %v", v.LicenseLimitedPeers)
+	}
+	if v.Totals.Reachable != 1 {
+		t.Fatalf("one peer should be reachable, totals=%+v", v.Totals)
+	}
+
+	// Pro with three: both peers polled.
+	h.SetClusterCap(3)
+	h.PollOnce(context.Background())
+	v = h.View()
+	if len(v.LicenseLimitedPeers) != 0 || v.Totals.Reachable != 2 {
+		t.Fatalf("both peers should be polled: limited=%v totals=%+v", v.LicenseLimitedPeers, v.Totals)
 	}
 }

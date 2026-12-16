@@ -84,6 +84,8 @@ type Member struct {
 	LastOKAt  *time.Time    `json:"last_ok_at"`
 	LatencyMs float64       `json:"latency_ms"`
 	Summary   *live.Summary `json:"summary"`
+	// LicenseLimited marks a configured peer the current licence does not allow polling.
+	LicenseLimited bool `json:"license_limited,omitempty"`
 }
 
 // Totals add up the reachable members.
@@ -107,6 +109,10 @@ type View struct {
 	Totals          Totals    `json:"totals"`
 	GeneratedAt     time.Time `json:"generated_at"`
 	Note            string    `json:"note"`
+	// ClusterCap is how many clusters (this instance included) the licence allows.
+	ClusterCap int `json:"cluster_cap"`
+	// LicenseLimitedPeers names the configured peers that are not being polled because of the licence.
+	LicenseLimitedPeers []string `json:"license_limited_peers,omitempty"`
 }
 
 // Hub polls peers in the background.
@@ -118,6 +124,12 @@ type Hub struct {
 
 	mu    sync.Mutex
 	state map[string]*Member
+
+	// active are the peers the current licence allows polling; limited are the names it does not.
+	active      []Peer
+	limited     []string
+	clusterCap  int
+	capOverride int
 }
 
 // NewHub builds a hub. With no peers it still reports the local instance, and Enabled is false.
@@ -145,11 +157,71 @@ func NewHub(local *live.Engine, peers []Peer, interval time.Duration, timeout ti
 	for _, p := range peers {
 		h.state[p.Name] = &Member{Name: p.Name, Kind: "peer", URL: Redact(p.URL), Error: "not polled yet"}
 	}
+	h.applyLicenseLimit()
 	return h, nil
+}
+
+// applyLicenseLimit trims the polled peer list to what the licence allows.
+//
+// The cap counts the local instance, so Free (ClusterCap 1) means "this instance only". Peers beyond the
+// cap are kept in the list and shown as licence-limited rather than hidden: an operator who configured
+// five clusters and sees three must be told why, not left to wonder whether the config took effect.
+func (h *Hub) applyLicenseLimit() {
+	cap := h.capOverride
+	if cap == 0 {
+		cap = 1
+		if h.local != nil {
+			cap = h.local.License().ClusterCap()
+		}
+	}
+	allowed := cap - 1 // the local instance occupies one slot
+	if cap < 0 {
+		// Negative means "no cap": used by the hub-only deployment, where there is no local engine to
+		// read a licence from, and by tests.
+		allowed = len(h.peers)
+	}
+	if allowed < 0 {
+		allowed = 0
+	}
+	h.clusterCap = cap
+	h.active = nil
+	h.limited = nil
+	for i, p := range h.peers {
+		if i < allowed {
+			h.active = append(h.active, p)
+			continue
+		}
+		h.limited = append(h.limited, p.Name)
+		if m := h.state[p.Name]; m != nil {
+			m.Reachable = false
+			m.Error = "not polled: the multi-cluster fleet needs a GPU Lens Pro licence"
+			m.LicenseLimited = true
+		}
+	}
 }
 
 // Enabled reports whether any peer is configured.
 func (h *Hub) Enabled() bool { return h != nil && len(h.peers) > 0 }
+
+// SetClusterCap overrides how many clusters (this instance included) may be polled.
+// A negative value removes the cap. Pass 0 to go back to reading the local engine's licence.
+func (h *Hub) SetClusterCap(n int) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.capOverride = n
+	h.applyLicenseLimit()
+}
+
+// ClusterCap is how many clusters (local included) the current licence allows.
+func (h *Hub) ClusterCap() int {
+	if h == nil {
+		return 1
+	}
+	return h.clusterCap
+}
 
 // Run polls every peer until ctx is done.
 func (h *Hub) Run(ctx context.Context) {
@@ -171,8 +243,14 @@ func (h *Hub) Run(ctx context.Context) {
 
 // PollOnce polls all peers concurrently.
 func (h *Hub) PollOnce(ctx context.Context) {
+	// Re-apply the cap each round: a licence can expire while the process is running.
+	h.mu.Lock()
+	h.applyLicenseLimit()
+	active := append([]Peer(nil), h.active...)
+	h.mu.Unlock()
+
 	var wg sync.WaitGroup
-	for _, p := range h.peers {
+	for _, p := range active {
 		wg.Add(1)
 		go func(p Peer) {
 			defer wg.Done()
@@ -284,8 +362,16 @@ func (h *Hub) View() View {
 			v.Totals.Unhealthy++
 		}
 	}
+	h.mu.Lock()
+	v.ClusterCap = h.clusterCap
+	v.LicenseLimitedPeers = append([]string(nil), h.limited...)
+	h.mu.Unlock()
+
 	if v.Enabled {
 		v.Note = "Each peer is a separate GPU Lens instance that runs its own collection, rules and alerts. The hub reads their summaries every " + fmt.Sprintf("%gs", v.IntervalSeconds) + " (read-only GET)."
+		if n := len(v.LicenseLimitedPeers); n > 0 {
+			v.Note += fmt.Sprintf(" %d configured peer(s) are not being polled: the multi-cluster fleet needs a GPU Lens Pro licence (this licence allows %d cluster(s) in total).", n, v.ClusterCap)
+		}
 	} else {
 		v.Note = "Add other GPU Lens instances with -peer name=https://host:8080 (repeatable) or GPULENS_PEERS to see every cluster here."
 	}

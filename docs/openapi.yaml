@@ -144,6 +144,39 @@ paths:
         "200": {description: Overview of the new scenario, content: {application/json: {schema: {$ref: "#/components/schemas/Overview"}}}}
         "400": {$ref: "#/components/responses/Error"}
 
+  /api/v1/timelines:
+    get:
+      tags: [simulation]
+      summary: Crash timelines of the active simulation scenario
+      description: |
+        The offline scenarios run through the same correlator as live telemetry, so the Crash Timeline view
+        behaves identically with no GPUs attached. A scenario carrying no `timeline_events` returns an empty
+        feed rather than a fabricated one.
+      responses:
+        "200": {description: Crash feed, content: {application/json: {schema: {$ref: "#/components/schemas/TimelineList"}}}}
+  /api/v1/timelines/{id}:
+    get:
+      tags: [simulation]
+      summary: One simulated crash timeline
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Crash timeline, content: {application/json: {schema: {$ref: "#/components/schemas/CrashTimeline"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/timelines/{id}/export:
+    get:
+      tags: [simulation]
+      summary: Postmortem export of a simulated crash (never licensed)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [markdown, json], default: markdown}}
+      responses:
+        "200":
+          description: Postmortem
+          content:
+            text/markdown: {schema: {type: string}}
+            application/json: {schema: {$ref: "#/components/schemas/Postmortem"}}
+        "404": {$ref: "#/components/responses/Error"}
   /api/v1/audit:
     get:
       tags: [operations]
@@ -251,6 +284,78 @@ paths:
         "200": {description: Live state, content: {application/json: {schema: {$ref: "#/components/schemas/LiveState"}}}}
         "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/live/timelines:
+    get:
+      tags: [live]
+      summary: GPU crash timelines (the crash feed)
+      description: |
+        One entry per GPU workload crash inside the retention window, newest first. Retention is 24 hours
+        without a licence; a Pro licence raises it to the licensed number of days (90 maximum).
+
+        Served separately from `/api/v1/live/state` on purpose: the console polls that payload every couple
+        of seconds, and crash timelines change rarely.
+      parameters:
+        - {name: namespace, in: query, description: Only crashes in this namespace, schema: {type: string}}
+        - {name: node, in: query, description: Only crashes on this node, schema: {type: string}}
+        - {name: root_cause, in: query, description: "Only this verdict: gpu_hardware_fault, container_oom_killed, kubernetes_eviction_or_node_failure, application_or_cuda_error or undetermined", schema: {type: string}}
+        - {name: since, in: query, description: "RFC3339 timestamp or a duration such as 24h or 90m", schema: {type: string}}
+        - {name: limit, in: query, description: Maximum rows to return, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+      responses:
+        "200": {description: Crash feed, content: {application/json: {schema: {$ref: "#/components/schemas/TimelineList"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/live/timelines/{id}:
+    get:
+      tags: [live]
+      summary: One full crash timeline with every correlated event
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Crash timeline, content: {application/json: {schema: {$ref: "#/components/schemas/CrashTimeline"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/live/timelines/{id}/export:
+    get:
+      tags: [live]
+      summary: Redacted postmortem export (Pro)
+      description: |
+        A paste-ready incident report for Slack, Jira or an NVIDIA RMA ticket. Credential-shaped substrings
+        are stripped from every free-text field before export. Needs a Pro licence; the underlying timeline
+        itself is always available without one.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [markdown, json], default: markdown}}
+      responses:
+        "200":
+          description: Postmortem
+          content:
+            text/markdown: {schema: {type: string}}
+            application/json: {schema: {$ref: "#/components/schemas/Postmortem"}}
+        "400": {$ref: "#/components/responses/Error"}
+        "402": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/live/license:
+    get:
+      tags: [live]
+      summary: Resolved licence entitlement (never returns the key itself)
+      description: |
+        Verification is an offline Ed25519 signature check against a public key compiled into the binary.
+        GPU Lens never contacts a licence server. A missing, invalid or expired key leaves the instance
+        running in Free mode with a plain-language reason.
+      responses:
+        "200": {description: Licence status, content: {application/json: {schema: {$ref: "#/components/schemas/LicenseStatus"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/v1/live/burn:
+    get:
+      tags: [live]
+      summary: GPU spend estimate — idle burn and crashed-run waste
+      description: |
+        Estimates against the configured rate card (`pricing.gpu_hourly_rates`), never billed amounts. A GPU
+        model with no configured rate is excluded and counted in `unpriced_gpus`, never costed as zero.
+      responses:
+        "200": {description: Burn report, content: {application/json: {schema: {$ref: "#/components/schemas/BurnReport"}}}}
+        "403": {$ref: "#/components/responses/Error"}
   /api/v1/live/alerts:
     get:
       tags: [live]
@@ -307,6 +412,172 @@ components:
       description: Refused — viewer role, cross-site request, unexpected Host header, or a remote connection change
       content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
   schemas:
+    TimelineEvent:
+      type: object
+      description: |
+        One timestamped fact on a crash timeline. Both occurred_at and observed_at are given, because GPU
+        Lens collects by polling: an event found by a scrape has an occurrence time that is only bounded.
+      properties:
+        id: {type: string}
+        source: {type: string, enum: [container, kubernetes, gpu]}
+        severity: {type: string, enum: [info, warning, critical]}
+        occurred_at: {type: string, format: date-time, description: When it happened, as well as GPU Lens can know}
+        observed_at: {type: string, format: date-time, description: When GPU Lens learned about it}
+        precision:
+          type: string
+          enum: [exact, poll_bounded]
+          description: exact means the source reported the instant itself; poll_bounded means it was inferred between two scrapes
+        uncertainty_seconds: {type: number, description: Width of the window occurred_at could fall in; 0 when exact}
+        node: {type: string}
+        namespace: {type: string}
+        pod: {type: string}
+        container: {type: string}
+        gpu_uuid: {type: string}
+        code: {type: string, example: "XID:79"}
+        summary: {type: string}
+        details: {type: object, additionalProperties: {type: string}}
+    TimelineSummary:
+      type: object
+      description: One crash-feed row.
+      properties:
+        id: {type: string}
+        anchor: {type: string, enum: [crash, stall]}
+        pod: {type: string}
+        namespace: {type: string}
+        node: {type: string}
+        gpu_count: {type: integer}
+        gpu_model: {type: string}
+        crash_time: {type: string, format: date-time}
+        run_seconds: {type: number}
+        exit_code: {type: integer, nullable: true}
+        termination_reason: {type: string}
+        likely_root_cause: {type: string}
+        root_cause_label: {type: string}
+        root_cause_confidence: {type: string, enum: [strong, moderate, contextual, inconclusive]}
+        estimated_wasted_cost_usd: {type: number, nullable: true, description: Null when no rate is configured for this GPU model — never zero}
+        event_count: {type: integer}
+        has_coverage_gaps: {type: boolean}
+    TimelineList:
+      type: object
+      properties:
+        generated_at: {type: string, format: date-time}
+        data_mode: {type: string}
+        retention_hours: {type: number}
+        window_hours: {type: number}
+        total: {type: integer}
+        returned: {type: integer}
+        stored_events: {type: integer}
+        coverage_gaps: {type: array, items: {type: string}}
+        timelines: {type: array, items: {$ref: "#/components/schemas/TimelineSummary"}}
+        available_root_causes: {type: array, items: {type: string}}
+        namespaces: {type: array, items: {type: string}}
+        nodes: {type: array, items: {type: string}}
+    CrashTimeline:
+      type: object
+      description: One correlated GPU workload failure with every event around it.
+      properties:
+        id: {type: string}
+        anchor: {type: string, enum: [crash, stall]}
+        pod: {type: string}
+        namespace: {type: string}
+        node: {type: string}
+        container: {type: string}
+        owner_kind: {type: string}
+        owner_name: {type: string}
+        gpu_uuids: {type: array, items: {type: string}}
+        gpu_model: {type: string}
+        gpu_count: {type: integer}
+        started_at: {type: string, format: date-time}
+        crash_time: {type: string, format: date-time}
+        run_seconds: {type: number}
+        exit_code: {type: integer, nullable: true}
+        termination_reason: {type: string}
+        restart_count: {type: integer}
+        likely_root_cause:
+          type: string
+          enum: [gpu_hardware_fault, container_oom_killed, kubernetes_eviction_or_node_failure, application_or_cuda_error, undetermined]
+        root_cause_label: {type: string}
+        root_cause_basis: {type: string, description: Why this verdict was reached, in plain language}
+        root_cause_rule_ref: {type: string}
+        root_cause_confidence:
+          type: string
+          enum: [strong, moderate, contextual, inconclusive]
+          description: |
+            The EvidenceStrength rubric, not a percentage. ADR-002 rejects probabilistic confidence scores,
+            so a crash timeline grades its verdict the same way a diagnostic rule does.
+        estimated_wasted_cost_usd: {type: number, nullable: true}
+        cost_basis: {type: string}
+        coverage_gaps:
+          type: array
+          items: {type: string}
+          description: Reasons this timeline may be incomplete — GPU Lens was down, Kubernetes events had passed their TTL, a source was unreachable
+        events: {type: array, items: {$ref: "#/components/schemas/TimelineEvent"}}
+        data_mode: {type: string}
+        cluster_name: {type: string}
+        generated_at: {type: string, format: date-time}
+    Postmortem:
+      type: object
+      description: Redacted incident report. Credential-shaped substrings are stripped from every free-text field.
+      properties:
+        schema: {type: string, example: gpulens.postmortem/v1}
+        generated_at: {type: string, format: date-time}
+        generated_by: {type: string}
+        id: {type: string}
+        cluster_name: {type: string}
+        data_mode: {type: string}
+        workload: {type: object}
+        gpu: {type: object}
+        run: {type: object}
+        root_cause: {type: object}
+        cost: {type: object}
+        coverage_gaps: {type: array, items: {type: string}}
+        events: {type: array, items: {type: object}}
+        notes: {type: array, items: {type: string}}
+    LicenseStatus:
+      type: object
+      description: The resolved entitlement. Never contains the licence key.
+      properties:
+        tier: {type: string, enum: [free, pro, enterprise]}
+        org: {type: string}
+        license_id: {type: string}
+        valid: {type: boolean}
+        reason: {type: string}
+        source: {type: string, enum: [none, env, config, file]}
+        issued_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        days_remaining: {type: integer, nullable: true}
+        expired: {type: boolean}
+        max_nodes: {type: integer}
+        max_clusters: {type: integer}
+        retention_days: {type: integer}
+        features: {type: object, additionalProperties: {type: boolean}}
+        feature_labels: {type: object, additionalProperties: {type: string}}
+        nodes_observed: {type: integer}
+        over_node_limit: {type: boolean, description: Reported, never enforced by degrading monitoring}
+        upgrade_hint: {type: string}
+    BurnReport:
+      type: object
+      description: GPU spend estimate against the configured rate card.
+      properties:
+        enabled: {type: boolean}
+        currency: {type: string}
+        allocated_burn_per_hour: {type: number}
+        idle_burn_per_hour: {type: number}
+        idle_burn_per_month: {type: number}
+        unpriced_gpus: {type: integer, description: Allocated GPUs with no configured rate; excluded from the figures, never costed as zero}
+        unpriced_models: {type: array, items: {type: string}}
+        priced_gpus: {type: integer}
+        idle_gpus: {type: integer}
+        allocated_gpus: {type: integer}
+        crashed_run_waste_usd: {type: number}
+        crashed_runs_counted: {type: integer}
+        crashed_runs_unpriced: {type: integer}
+        crash_window_hours: {type: number}
+        top_wasting_namespace: {type: string}
+        top_wasting_namespace_usd: {type: number}
+        rate_card: {type: object, additionalProperties: {type: number}}
+        note: {type: string}
+        caveats: {type: array, items: {type: string}}
     Error:
       type: object
       required: [error]

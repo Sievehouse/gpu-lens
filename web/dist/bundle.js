@@ -96,6 +96,7 @@ exports.renderCapacityTab = renderCapacityTab;
 exports.renderSourcesTab = renderSourcesTab;
 exports.renderRulesTab = renderRulesTab;
 const jsx_runtime_1 = require("./jsx-runtime");
+const SimTimelineView_1 = require("./live/SimTimelineView");
 const api_1 = require("./api");
 function getInitialQueryParam(name, fallback) {
     try {
@@ -226,6 +227,7 @@ function App() {
                         (0, jsx_runtime_1.h)("span", { className: "mono", style: { color: '#e2e8f0' } }, overview.cluster_name)))),
             (0, jsx_runtime_1.h)("nav", { className: "nav-tabs" },
                 (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'overview' ? 'active' : ''}`, onClick: () => setActiveTab('overview') }, "Overview"),
+                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'timelines' ? 'active' : ''}`, onClick: () => setActiveTab('timelines') }, "Crash Timelines"),
                 (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'incidents' ? 'active' : ''}`, onClick: () => setActiveTab('incidents') },
                     "Incidents ",
                     (0, jsx_runtime_1.h)("span", { className: "tab-count" }, incidents.length)),
@@ -263,6 +265,7 @@ function App() {
                     ' ',
                     overview.active_incident_counts?.inconclusive || 0)),
             activeTab === 'overview' && renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab),
+            activeTab === 'timelines' && (0, SimTimelineView_1.renderSimTimelines)(overview.scenario_id || ''),
             activeTab === 'incidents' &&
                 renderIncidentsTab(filteredIncidents, severityFilter, setSeverityFilter, categoryFilter, setCategoryFilter, searchQuery, setSearchQuery, openIncidentDetail),
             activeTab === 'incident_detail' &&
@@ -1501,9 +1504,11 @@ function mountApp(factory, container) {
   __modules["live/api"] = function(module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.testAlerts = exports.saveThresholds = exports.saveLiveConfig = exports.recheckLive = exports.stopLive = exports.startLive = void 0;
+exports.fetchBurn = exports.fetchLicense = exports.fetchTimeline = exports.testAlerts = exports.saveThresholds = exports.saveLiveConfig = exports.recheckLive = exports.stopLive = exports.startLive = void 0;
 exports.fetchLiveState = fetchLiveState;
 exports.fetchFleet = fetchFleet;
+exports.fetchTimelines = fetchTimelines;
+exports.exportPostmortem = exportPostmortem;
 async function request(method, path, body) {
     const init = { method, headers: { Accept: 'application/json' }, cache: 'no-store' };
     if (method === 'POST') {
@@ -1545,23 +1550,314 @@ async function fetchFleet() {
         return null;
     return (await resp.json());
 }
+// ---------------------------------------------------------------------------------------------
+// Crash timeline, licence and burn.
+//
+// These are fetched separately from /api/v1/live/state on purpose: the console polls that payload every
+// couple of seconds, and these change rarely. The crash feed is loaded when the tab is opened and
+// refreshed on a slower cadence (see store.ts).
+// ---------------------------------------------------------------------------------------------
+async function getJSON(path) {
+    const resp = await fetch(path, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const text = await resp.text();
+    if (!resp.ok) {
+        let msg = text;
+        try {
+            msg = JSON.parse(text).error || text;
+        }
+        catch {
+            /* keep raw text */
+        }
+        const err = new Error(msg || `HTTP ${resp.status}`);
+        err.status = resp.status;
+        throw err;
+    }
+    return JSON.parse(text);
+}
+function fetchTimelines(params) {
+    const q = new URLSearchParams();
+    if (params.namespace)
+        q.set('namespace', params.namespace);
+    if (params.node)
+        q.set('node', params.node);
+    if (params.root_cause)
+        q.set('root_cause', params.root_cause);
+    if (params.since)
+        q.set('since', params.since);
+    if (params.limit)
+        q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return getJSON('/api/v1/live/timelines' + (qs ? '?' + qs : ''));
+}
+const fetchTimeline = (id) => getJSON(`/api/v1/live/timelines/${encodeURIComponent(id)}`);
+exports.fetchTimeline = fetchTimeline;
+const fetchLicense = () => getJSON('/api/v1/live/license');
+exports.fetchLicense = fetchLicense;
+const fetchBurn = () => getJSON('/api/v1/live/burn');
+exports.fetchBurn = fetchBurn;
+/** Downloads a postmortem. Returns an error message, or '' on success. */
+async function exportPostmortem(id, format) {
+    const path = `/api/v1/live/timelines/${encodeURIComponent(id)}/export?format=${format}`;
+    const resp = await fetch(path, { cache: 'no-store' });
+    const text = await resp.text();
+    if (!resp.ok) {
+        try {
+            return JSON.parse(text).error || `HTTP ${resp.status}`;
+        }
+        catch {
+            return text || `HTTP ${resp.status}`;
+        }
+    }
+    const name = `gpulens-postmortem-${id}.${format === 'json' ? 'json' : 'md'}`;
+    const mime = format === 'json' ? 'application/json' : 'text/markdown';
+    const blob = new Blob([text], { type: mime + ';charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return '';
+}
+
+  };
+  __modules["live/finops"] = function(module, exports, require) {
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.BurnStrip = BurnStrip;
+exports.PlanBadge = PlanBadge;
+exports.renderLicensePanel = renderLicensePanel;
+// FinOps money layer: the burn KPI strip and the licence drawer.
+//
+// Honesty rules the existing capacity calculator already follows, kept here:
+//   - "estimate" stays on the tile, not buried in a tooltip.
+//   - A GPU with no configured rate is counted and named, never costed as zero.
+//   - Reserved or owned hardware has no marginal cost when idle; the strip says so.
+const jsx_runtime_1 = require("../jsx-runtime");
+const store = __importStar(require("./store"));
+const store_1 = require("./store");
+function money(v, currency = 'USD') {
+    if (v === null || v === undefined)
+        return '—';
+    return (currency === 'USD' ? '$' : '') + v.toFixed(2);
+}
+/** The GPU burn & waste KPI strip, shown on Command Center and Capacity. */
+function BurnStrip(props) {
+    const [openCard, setOpenCard] = (0, jsx_runtime_1.useState)(false);
+    const b = props.burn;
+    if (!b || !b.enabled)
+        return null;
+    const cur = b.currency || 'USD';
+    const models = b.rate_card ? Object.keys(b.rate_card).sort() : [];
+    return ((0, jsx_runtime_1.h)("div", { className: "burn-strip" },
+        (0, jsx_runtime_1.h)("div", { className: "burn-tile" },
+            (0, jsx_runtime_1.h)("span", { className: "burn-label" },
+                "Idle GPU burn ",
+                (0, jsx_runtime_1.h)("em", null, "(estimate)")),
+            (0, jsx_runtime_1.h)("strong", { className: "burn-value" },
+                money(b.idle_burn_per_hour, cur),
+                (0, jsx_runtime_1.h)("small", null, "/hr")),
+            (0, jsx_runtime_1.h)("span", { className: "burn-sub" },
+                money(b.idle_burn_per_month, cur),
+                "/mo projected \u00B7 ",
+                b.idle_gpus,
+                " of ",
+                b.allocated_gpus,
+                " allocated GPU(s)")),
+        (0, jsx_runtime_1.h)("div", { className: "burn-tile" },
+            (0, jsx_runtime_1.h)("span", { className: "burn-label" },
+                "Crashed run waste ",
+                (0, jsx_runtime_1.h)("em", null, "(estimate)")),
+            (0, jsx_runtime_1.h)("strong", { className: "burn-value" }, money(b.crashed_run_waste_usd, cur)),
+            (0, jsx_runtime_1.h)("span", { className: "burn-sub" },
+                b.crashed_runs_counted,
+                " crash(es) in ",
+                Math.round(b.crash_window_hours),
+                "h",
+                b.crashed_runs_unpriced > 0 ? ` · ${b.crashed_runs_unpriced} not costed` : '')),
+        (0, jsx_runtime_1.h)("div", { className: "burn-tile" },
+            (0, jsx_runtime_1.h)("span", { className: "burn-label" }, "Top namespace by crash cost"),
+            (0, jsx_runtime_1.h)("strong", { className: "burn-value burn-value-sm" }, b.top_wasting_namespace || '—'),
+            (0, jsx_runtime_1.h)("span", { className: "burn-sub" }, b.top_wasting_namespace ? money(b.top_wasting_namespace_usd, cur) : 'no costed crashes in this window')),
+        (0, jsx_runtime_1.h)("div", { className: "burn-tile burn-tile-note" },
+            (0, jsx_runtime_1.h)("button", { className: "btn btn-quiet", onClick: () => setOpenCard(!openCard), "aria-expanded": openCard ? 'true' : 'false' }, openCard ? 'Hide rate card' : 'Rate card'),
+            b.unpriced_gpus > 0 ? ((0, jsx_runtime_1.h)("span", { className: "burn-warn", title: (b.unpriced_models || []).join(', ') },
+                b.unpriced_gpus,
+                " GPU(s) have no rate and are excluded")) : null),
+        openCard ? ((0, jsx_runtime_1.h)("div", { className: "burn-card" },
+            (0, jsx_runtime_1.h)("table", { className: "tl-detail-table" },
+                (0, jsx_runtime_1.h)("tbody", null, models.map((m) => ((0, jsx_runtime_1.h)("tr", { key: m },
+                    (0, jsx_runtime_1.h)("th", null, m),
+                    (0, jsx_runtime_1.h)("td", null,
+                        money(b.rate_card ? b.rate_card[m] : null, cur),
+                        "/GPU-hr")))))),
+            (0, jsx_runtime_1.h)("ul", { className: "burn-caveats" }, (b.caveats || []).map((c, i) => (0, jsx_runtime_1.h)("li", { key: 'cav' + i }, c))),
+            (0, jsx_runtime_1.h)("p", { className: "muted" },
+                "Change these under ",
+                (0, jsx_runtime_1.h)("code", null, "pricing.gpu_hourly_rates"),
+                " in the config file."))) : null));
+}
+/** Compact plan badge for the top bar. */
+function PlanBadge(props) {
+    const l = props.lic;
+    const tier = l ? l.tier : 'free';
+    const label = tier === 'free' ? 'Free' : tier === 'pro' ? 'Pro' : 'Enterprise';
+    const warn = !!l && (l.expired || l.over_node_limit);
+    return ((0, jsx_runtime_1.h)("button", { className: 'plan-badge plan-' + tier + (warn ? ' plan-warn' : ''), onClick: props.onOpen, title: l ? l.reason : 'Licence status' },
+        label,
+        warn ? ' !' : ''));
+}
+/** The licence panel: status, limits and how to apply a key. No popups, no dead buttons. */
+function renderLicensePanel() {
+    const l = store_1.timeline.license;
+    if (!l) {
+        return ((0, jsx_runtime_1.h)("div", { className: "panel" },
+            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Licence"),
+            (0, jsx_runtime_1.h)("p", { className: "muted", style: { marginTop: '8px' } }, "Licence status has not been read yet."),
+            (0, jsx_runtime_1.h)("button", { className: "btn", style: { marginTop: '12px' }, onClick: () => store.refreshTimelines(true) }, "Check now")));
+    }
+    const features = Object.keys(l.features || {}).sort();
+    return ((0, jsx_runtime_1.h)("div", { className: "panel" },
+        (0, jsx_runtime_1.h)("div", { className: "panel-title" },
+            "Licence \u2014 ",
+            l.tier === 'free' ? 'Free' : l.tier === 'pro' ? 'Pro' : 'Enterprise'),
+        (0, jsx_runtime_1.h)("p", { style: { marginTop: '8px' } }, l.reason),
+        l.expired ? ((0, jsx_runtime_1.h)("div", { className: "banner banner-warn", style: { marginTop: '10px' } }, "This licence has expired. Collection, all six rules, the live console and the 24-hour crash timeline are unaffected \u2014 only the licensed features are switched off.")) : null,
+        l.over_node_limit ? ((0, jsx_runtime_1.h)("div", { className: "banner banner-warn", style: { marginTop: '10px' } },
+            "This instance sees ",
+            l.nodes_observed,
+            " GPU node(s), above the ",
+            l.max_nodes,
+            " this licence covers. Nothing has been switched off: GPU Lens reports the overage and leaves monitoring alone.")) : null,
+        (0, jsx_runtime_1.h)("table", { className: "kv", style: { marginTop: '12px' } },
+            (0, jsx_runtime_1.h)("tbody", null,
+                l.org ? (0, jsx_runtime_1.h)("tr", { key: "org" },
+                    (0, jsx_runtime_1.h)("th", null, "Organization"),
+                    (0, jsx_runtime_1.h)("td", null, l.org)) : null,
+                l.license_id ? (0, jsx_runtime_1.h)("tr", { key: "id" },
+                    (0, jsx_runtime_1.h)("th", null, "Licence id"),
+                    (0, jsx_runtime_1.h)("td", null,
+                        (0, jsx_runtime_1.h)("code", null, l.license_id))) : null,
+                (0, jsx_runtime_1.h)("tr", { key: "src" },
+                    (0, jsx_runtime_1.h)("th", null, "Key source"),
+                    (0, jsx_runtime_1.h)("td", null, l.source === 'none' ? 'none set' : l.source)),
+                l.expires_at ? ((0, jsx_runtime_1.h)("tr", { key: "exp" },
+                    (0, jsx_runtime_1.h)("th", null, "Expires"),
+                    (0, jsx_runtime_1.h)("td", null,
+                        new Date(l.expires_at).toISOString().slice(0, 10),
+                        l.days_remaining !== null && l.days_remaining !== undefined && !l.expired ? ` (${l.days_remaining} day(s) left)` : ''))) : null,
+                (0, jsx_runtime_1.h)("tr", { key: "nodes" },
+                    (0, jsx_runtime_1.h)("th", null, "GPU nodes"),
+                    (0, jsx_runtime_1.h)("td", null,
+                        l.nodes_observed,
+                        " observed",
+                        l.max_nodes > 0 ? ` · ${l.max_nodes} licensed` : '')),
+                (0, jsx_runtime_1.h)("tr", { key: "clusters" },
+                    (0, jsx_runtime_1.h)("th", null, "Clusters"),
+                    (0, jsx_runtime_1.h)("td", null, l.max_clusters)),
+                (0, jsx_runtime_1.h)("tr", { key: "ret" },
+                    (0, jsx_runtime_1.h)("th", null, "Timeline retention"),
+                    (0, jsx_runtime_1.h)("td", null,
+                        l.retention_days,
+                        " day(s)")))),
+        (0, jsx_runtime_1.h)("h4", { style: { marginTop: '16px' } }, "Features"),
+        (0, jsx_runtime_1.h)("ul", { className: "feature-list" }, features.map((f) => ((0, jsx_runtime_1.h)("li", { key: f, className: l.features[f] ? 'feat-on' : 'feat-off' },
+            (0, jsx_runtime_1.h)("span", { className: "feat-mark" }, l.features[f] ? '✓' : '–'),
+            (l.feature_labels && l.feature_labels[f]) || f)))),
+        l.upgrade_hint ? ((0, jsx_runtime_1.h)("div", { className: "license-hint" },
+            (0, jsx_runtime_1.h)("h4", null, "Applying a key"),
+            (0, jsx_runtime_1.h)("p", null, l.upgrade_hint),
+            (0, jsx_runtime_1.h)("pre", { className: "code-block" }, 'GPULENS_LICENSE_KEY=gpulens-… ./gpulens\n\n# or, from a Kubernetes Secret:\n./gpulens -license-key-file /etc/gpulens/license.key'),
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Verification is an offline Ed25519 signature check. GPU Lens never contacts a licence server, and a bad key never stops the console: the instance runs Free and says why."))) : null));
+}
 
   };
   __modules["live/LiveConsole"] = function(module, exports, require) {
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LiveConsole = LiveConsole;
 // "Go Live" console — part 2 of the UI. Part 1 (the simulated demo in App.tsx) is not touched by anything here.
 const jsx_runtime_1 = require("../jsx-runtime");
-const store = require("./store");
+const store = __importStar(require("./store"));
 const store_1 = require("./store");
 const App_1 = require("../App");
 const ui_1 = require("./ui");
 const views_a_1 = require("./views_a");
 const views_b_1 = require("./views_b");
 const views_c_1 = require("./views_c");
+const TimelineView_1 = require("./TimelineView");
+const finops_1 = require("./finops");
 const TABS = [
     ['command', 'Command Center'],
+    ['timelines', 'Crash Timelines'],
     ['fleet', 'Fleet'],
     ['preflight', 'Check Everything'],
     ['gpus', 'GPUs'],
@@ -1574,6 +1870,7 @@ const TABS = [
     ['thresholds', 'Thresholds'],
     ['activity', 'Activity'],
     ['rules', 'Rules'],
+    ['license', 'Licence'],
 ];
 function initialTab() {
     try {
@@ -1611,6 +1908,16 @@ function LiveConsole(props) {
         store.enter();
         return () => store.leave();
     }, []);
+    // The crash feed is fetched separately from the 2-second state poll: it changes rarely and the state
+    // payload is already large. Same pattern the Fleet tab uses.
+    store.timeline.focus = tab === 'timelines';
+    (0, jsx_runtime_1.useEffect)(() => {
+        void store.refreshTimelines(tab === 'timelines' || tab === 'license');
+    }, [tab]);
+    (0, jsx_runtime_1.useEffect)(() => {
+        const id = window.setInterval(() => void store.refreshTimelines(false), 10000);
+        return () => window.clearInterval(id);
+    }, []);
     const s = store_1.live.state;
     store_1.live.fleetFocus = tab === 'fleet';
     // Seed the connection form once the first state arrives (and again whenever the server config changes underneath us).
@@ -1638,7 +1945,16 @@ function LiveConsole(props) {
     const ov = s.overview;
     const canOperate = s.status.can_operate !== false;
     const fleetOn = !!(store_1.live.fleet && store_1.live.fleet.enabled);
-    const tabs = TABS.filter(([k]) => k !== 'fleet' || fleetOn || tab === 'fleet');
+    const hasWorkloads = (s.pods && s.pods.length > 0) || (store.timeline.list ? store.timeline.list.total > 0 : false);
+    const tabs = TABS.filter(([k]) => {
+        if (k === 'fleet')
+            return fleetOn || tab === 'fleet';
+        // A standalone GPU host (README path C/D) has no pods, so a crash feed can never populate there.
+        // Promoting an always-empty hero tab would be worse than not showing it.
+        if (k === 'timelines')
+            return hasWorkloads || tab === 'timelines';
+        return true;
+    });
     const incidents = (ov && ov.active_incidents) || [];
     const running = s.status.state === 'running';
     const stale = running && store_1.live.lastFetchAt > 0 && Date.now() - store_1.live.lastFetchAt > Math.max(8000, s.status.interval_seconds * 4000);
@@ -1685,7 +2001,15 @@ function LiveConsole(props) {
     let body = null;
     switch (tab) {
         case 'command':
-            body = (0, views_a_1.renderCommandCenter)(store_1.live, s, setTab, props.onExit);
+            body = ((0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)(finops_1.BurnStrip, { burn: store.timeline.burn }),
+                (0, views_a_1.renderCommandCenter)(store_1.live, s, setTab, props.onExit)));
+            break;
+        case 'timelines':
+            body = (0, TimelineView_1.renderTimelines)({ onOpenSimulation: props.onExit });
+            break;
+        case 'license':
+            body = (0, finops_1.renderLicensePanel)();
             break;
         case 'fleet':
             body = (0, views_c_1.renderFleet)(store_1.live);
@@ -1707,7 +2031,9 @@ function LiveConsole(props) {
                     " The incident list is empty because no GPU is reporting \u2014 not because the fleet is healthy."))));
             break;
         case 'capacity':
-            body = ov && ov.capacity_summary && s.gpus.length ? (0, App_1.renderCapacityTab)(ov.capacity_summary) : ((0, jsx_runtime_1.h)("div", { className: "panel" },
+            body = ov && ov.capacity_summary && s.gpus.length ? ((0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)(finops_1.BurnStrip, { burn: store.timeline.burn }),
+                (0, App_1.renderCapacityTab)(ov.capacity_summary))) : ((0, jsx_runtime_1.h)("div", { className: "panel" },
                 (0, jsx_runtime_1.h)(ui_1.Empty, { title: "Capacity needs GPU telemetry" }, "Capacity math runs as soon as a source reports GPUs.")));
             break;
         case 'workloads':
@@ -1749,6 +2075,8 @@ function LiveConsole(props) {
             return store_1.live.activity.length;
         if (k === 'fleet')
             return store_1.live.fleet ? store_1.live.fleet.totals.members : null;
+        if (k === 'timelines')
+            return store.timeline.list ? store.timeline.list.total : null;
         return null;
     };
     return ((0, jsx_runtime_1.h)("div", { className: "lv-root" },
@@ -1769,6 +2097,15 @@ function LiveConsole(props) {
                 "s",
                 s.status.last_tick_duration_ms ? ` · last cycle ${(0, ui_1.num)(s.status.last_tick_duration_ms, 0)} ms` : ''),
             (0, jsx_runtime_1.h)("div", { style: { flex: '1' } }),
+            (0, jsx_runtime_1.h)(finops_1.PlanBadge, { lic: store.timeline.license, onOpen: () => setTab('license') }),
+            fleetOn && store_1.live.fleet && store_1.live.fleet.members.length > 1 && ((0, jsx_runtime_1.h)("select", { className: "input lv-cluster", title: "Jump to another GPU Lens instance in this fleet", onChange: (e) => {
+                    const m = (store_1.live.fleet ? store_1.live.fleet.members : []).find((x) => x.name === e.target.value);
+                    if (m && m.kind === 'peer' && m.url && m.url.indexOf('http') === 0)
+                        window.open(m.url, '_blank', 'noopener');
+                } }, (store_1.live.fleet ? store_1.live.fleet.members : []).map((m) => ((0, jsx_runtime_1.h)("option", { key: m.name, value: m.name, selected: m.kind === 'local' },
+                m.name,
+                m.kind === 'local' ? ' (this instance)' : '',
+                m.license_limited ? ' · Pro' : ''))))),
             s.status.auth_enabled && ((0, jsx_runtime_1.h)("span", { className: "lv-note", title: "Signed in with HTTP basic authentication" },
                 "signed in as ",
                 (0, jsx_runtime_1.h)("b", { className: "mono" }, s.status.user),
@@ -1839,10 +2176,241 @@ function LiveConsole(props) {
 }
 
   };
-  __modules["live/store"] = function(module, exports, require) {
+  __modules["live/SimTimelineView"] = function(module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.live = void 0;
+exports.renderSimTimelines = renderSimTimelines;
+// Crash Timeline in the offline simulation.
+//
+// Same correlator, same renderer, same honest-precision rules as the live view — only the endpoint
+// differs. If a fixture scenario carries no crash-timeline events, the view says so instead of pretending
+// the cluster was clean.
+const jsx_runtime_1 = require("../jsx-runtime");
+const ui_1 = require("./ui");
+function rootCauseKind(rc) {
+    switch (rc) {
+        case 'gpu_hardware_fault':
+            return 'critical';
+        case 'container_oom_killed':
+            return 'warning';
+        case 'kubernetes_eviction_or_node_failure':
+            return 'blindspot';
+        default:
+            return 'info';
+    }
+}
+function money(v) {
+    return v === null || v === undefined ? '—' : '$' + v.toFixed(2);
+}
+function offsetOf(occurredAt, crashISO, precision, uncertainty) {
+    const d = (new Date(occurredAt).getTime() - new Date(crashISO).getTime()) / 1000;
+    const mag = Math.abs(d);
+    if (mag < 1)
+        return '0s CRASH';
+    let body;
+    if (mag < 90)
+        body = `${d > 0 ? '+' : '−'}${Math.round(mag)}s`;
+    else if (mag < 3600)
+        body = `${d > 0 ? '+' : '−'}${(mag / 60).toFixed(1)}m`;
+    else
+        body = `${d > 0 ? '+' : '−'}${(mag / 3600).toFixed(1)}h`;
+    if (precision === 'poll_bounded' && uncertainty >= 1)
+        return `≈${body} (±${Math.round(uncertainty)}s)`;
+    return body;
+}
+async function getJSON(path) {
+    const resp = await fetch(path, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!resp.ok)
+        throw new Error(`HTTP ${resp.status}`);
+    return (await resp.json());
+}
+function SimEventRow(props) {
+    const [open, setOpen] = (0, jsx_runtime_1.useState)(false);
+    const ev = props.ev;
+    const details = ev.details || {};
+    const keys = Object.keys(details).sort();
+    const isCrash = Math.abs(new Date(ev.occurred_at).getTime() - new Date(props.crashISO).getTime()) < 1000 && ev.source === 'container';
+    return ((0, jsx_runtime_1.h)("li", { className: 'tl-row' + (isCrash ? ' tl-row-crash' : '') },
+        (0, jsx_runtime_1.h)("div", { className: "tl-marker", "aria-hidden": "true" }),
+        (0, jsx_runtime_1.h)("div", { className: "tl-offset" }, offsetOf(ev.occurred_at, props.crashISO, ev.precision, ev.uncertainty_seconds)),
+        (0, jsx_runtime_1.h)("div", { className: "tl-body" },
+            (0, jsx_runtime_1.h)("div", { className: "tl-head" },
+                (0, jsx_runtime_1.h)("span", { className: 'tl-src tl-src-' + ev.source }, ev.source),
+                (0, jsx_runtime_1.h)("code", { className: 'tl-code sev-' + ev.severity }, ev.code),
+                (0, jsx_runtime_1.h)("span", { className: "tl-time" }, (0, ui_1.clock)(ev.occurred_at)),
+                keys.length > 0 ? ((0, jsx_runtime_1.h)("button", { className: "tl-toggle", onClick: () => setOpen(!open) }, open ? 'Hide detail' : 'Detail')) : null),
+            (0, jsx_runtime_1.h)("div", { className: "tl-summary" }, ev.summary),
+            ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1 ? ((0, jsx_runtime_1.h)("div", { className: "tl-precision" },
+                "Found by a scrape: the exact moment is known only to within ",
+                Math.round(ev.uncertainty_seconds),
+                "s.")) : null,
+            open ? ((0, jsx_runtime_1.h)("div", { className: "tl-details" },
+                (0, jsx_runtime_1.h)("table", { className: "tl-detail-table" },
+                    (0, jsx_runtime_1.h)("tbody", null, keys.map((k) => ((0, jsx_runtime_1.h)("tr", { key: k },
+                        (0, jsx_runtime_1.h)("th", null, k),
+                        (0, jsx_runtime_1.h)("td", null, details[k])))))))) : null)));
+}
+function renderSimTimelines(scenarioID) {
+    const [list, setList] = (0, jsx_runtime_1.useState)(null);
+    const [detail, setDetail] = (0, jsx_runtime_1.useState)(null);
+    const [selected, setSelected] = (0, jsx_runtime_1.useState)('');
+    const [err, setErr] = (0, jsx_runtime_1.useState)('');
+    (0, jsx_runtime_1.useEffect)(() => {
+        let cancelled = false;
+        setList(null);
+        setDetail(null);
+        setSelected('');
+        getJSON('/api/v1/timelines')
+            .then((l) => {
+            if (cancelled)
+                return;
+            setList(l);
+            const rows = l.timelines || [];
+            if (rows.length > 0) {
+                setSelected(rows[0].id);
+                getJSON('/api/v1/timelines/' + encodeURIComponent(rows[0].id))
+                    .then((d) => { if (!cancelled)
+                    setDetail(d); })
+                    .catch(() => undefined);
+            }
+        })
+            .catch((e) => { if (!cancelled)
+            setErr(e?.message || 'Could not load crash timelines.'); });
+        return () => { cancelled = true; };
+    }, [scenarioID]);
+    function open(id) {
+        setSelected(id);
+        setDetail(null);
+        getJSON('/api/v1/timelines/' + encodeURIComponent(id))
+            .then(setDetail)
+            .catch(() => setErr('Could not load that crash timeline.'));
+    }
+    if (err)
+        return (0, jsx_runtime_1.h)("div", { className: "panel" },
+            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Crash timelines"),
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, err));
+    if (!list)
+        return (0, jsx_runtime_1.h)("div", { className: "panel" },
+            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Loading crash timelines\u2026"));
+    const rows = list.timelines || [];
+    if (rows.length === 0) {
+        return ((0, jsx_runtime_1.h)(ui_1.Empty, { title: "No GPU crashes in this scenario" },
+            (0, jsx_runtime_1.h)("p", null, "This simulation scenario carries no crash-timeline events."),
+            (0, jsx_runtime_1.h)("p", { className: "muted" },
+                "Pick ",
+                (0, jsx_runtime_1.h)("strong", null, "Workload failure correlation"),
+                " or ",
+                (0, jsx_runtime_1.h)("strong", null, "GPU crash timeline"),
+                " in the scenario banner above to see a full correlated crash.")));
+    }
+    return ((0, jsx_runtime_1.h)("div", { className: "tl-split" },
+        (0, jsx_runtime_1.h)("aside", { className: "tl-rail" },
+            (0, jsx_runtime_1.h)("div", { className: "tl-rail-head" },
+                rows.length,
+                " crash",
+                rows.length === 1 ? '' : 'es',
+                " in this scenario"),
+            (0, jsx_runtime_1.h)("div", { className: "tl-rail-list" }, rows.map((t) => ((0, jsx_runtime_1.h)("button", { key: t.id, className: 'crash-card' + (t.id === selected ? ' is-selected' : ''), onClick: () => open(t.id) },
+                (0, jsx_runtime_1.h)("div", { className: "crash-card-top" },
+                    (0, jsx_runtime_1.h)("span", { className: "crash-pod" }, t.pod)),
+                (0, jsx_runtime_1.h)("div", { className: "crash-ns" }, t.namespace),
+                (0, jsx_runtime_1.h)("div", { className: "crash-chips" },
+                    (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
+                    t.exit_code !== null && t.exit_code !== undefined ? (0, jsx_runtime_1.h)("span", { className: "chip chip-exit" },
+                        "exit ",
+                        t.exit_code) : null),
+                (0, jsx_runtime_1.h)("div", { className: "crash-card-foot" },
+                    (0, jsx_runtime_1.h)("span", null, t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'GPU not attributed'),
+                    (0, jsx_runtime_1.h)("span", { className: "crash-cost" }, money(t.estimated_wasted_cost_usd)))))))),
+        (0, jsx_runtime_1.h)("section", { className: "tl-pane" }, detail ? ((0, jsx_runtime_1.h)("div", { className: "tl-detail-pane" },
+            (0, jsx_runtime_1.h)("div", { className: "tl-summary-header" },
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("div", { className: "tl-title" },
+                        detail.namespace,
+                        "/",
+                        (0, jsx_runtime_1.h)("strong", null, detail.pod)),
+                    (0, jsx_runtime_1.h)("div", { className: "tl-sub" },
+                        detail.owner_kind ? `${detail.owner_kind}/${detail.owner_name} · ` : '',
+                        "node ",
+                        detail.node || '—')),
+                (0, jsx_runtime_1.h)("div", { className: "tl-actions" },
+                    (0, jsx_runtime_1.h)("a", { className: "btn", href: `/api/v1/timelines/${encodeURIComponent(detail.id)}/export?format=markdown`, target: "_blank", rel: "noopener" }, "Export Markdown"),
+                    (0, jsx_runtime_1.h)("a", { className: "btn", href: `/api/v1/timelines/${encodeURIComponent(detail.id)}/export?format=json`, target: "_blank", rel: "noopener" }, "JSON"))),
+            (0, jsx_runtime_1.h)("div", { className: "tl-verdict" },
+                (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(detail.likely_root_cause) }, detail.root_cause_label),
+                (0, jsx_runtime_1.h)("span", { className: "tl-strength" },
+                    "evidence: ",
+                    detail.root_cause_confidence),
+                detail.root_cause_rule_ref ? (0, jsx_runtime_1.h)("code", { className: "tl-rule" }, detail.root_cause_rule_ref) : null),
+            (0, jsx_runtime_1.h)("p", { className: "tl-basis" }, detail.root_cause_basis),
+            (0, jsx_runtime_1.h)("div", { className: "tl-facts" },
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("span", null, "Started"),
+                    (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(detail.started_at))),
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("span", null, "Crashed"),
+                    (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(detail.crash_time))),
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("span", null, "Ran for"),
+                    (0, jsx_runtime_1.h)("strong", null, (0, ui_1.duration)(detail.run_seconds))),
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("span", null, "Exit"),
+                    (0, jsx_runtime_1.h)("strong", null,
+                        detail.exit_code ?? '—',
+                        detail.termination_reason ? ` (${detail.termination_reason})` : '')),
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("span", null, "GPUs"),
+                    (0, jsx_runtime_1.h)("strong", null, detail.gpu_count > 0 ? `${detail.gpu_count}× ${detail.gpu_model || 'GPU'}` : 'not attributed')),
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("span", null, "Est. cost of lost run"),
+                    (0, jsx_runtime_1.h)("strong", { title: detail.cost_basis || '' }, detail.estimated_wasted_cost_usd !== null && detail.estimated_wasted_cost_usd !== undefined ? `${money(detail.estimated_wasted_cost_usd)} (estimate)` : 'unknown'))),
+            detail.gpu_uuids && detail.gpu_uuids.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-uuids" }, detail.gpu_uuids.map((u) => (0, jsx_runtime_1.h)("code", { key: u }, u)))) : null,
+            detail.coverage_gaps && detail.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-gaps" },
+                (0, jsx_runtime_1.h)("strong", null, "This timeline may be incomplete"),
+                (0, jsx_runtime_1.h)("ul", null, detail.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'g' + i }, g))))) : null,
+            (0, jsx_runtime_1.h)("h4", { className: "tl-section" }, "Correlated timeline"),
+            (0, jsx_runtime_1.h)("ol", { className: "tl-list" }, (detail.events || []).map((ev) => (0, jsx_runtime_1.h)(SimEventRow, { key: ev.id, ev: ev, crashISO: detail.crash_time }))))) : ((0, jsx_runtime_1.h)("div", { className: "panel" },
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Loading\u2026"))))));
+}
+
+  };
+  __modules["live/store"] = function(module, exports, require) {
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.timeline = exports.live = void 0;
 exports.refresh = refresh;
 exports.enter = enter;
 exports.leave = leave;
@@ -1855,10 +2423,15 @@ exports.setInterval_ = setInterval_;
 exports.clearMessages = clearMessages;
 exports.exportSnapshot = exportSnapshot;
 exports.testAlerts = testAlerts;
+exports.refreshTimelines = refreshTimelines;
+exports.selectTimeline = selectTimeline;
+exports.setTimelineFilter = setTimelineFilter;
+exports.exportPostmortem = exportPostmortem;
+exports.licensed = licensed;
 // Polling store for the live console. Lives outside the component tree so that polling survives re-renders;
 // components read `live` and call `requestRender` through the helpers below.
 const jsx_runtime_1 = require("../jsx-runtime");
-const api = require("./api");
+const api = __importStar(require("./api"));
 exports.live = {
     active: false,
     state: null,
@@ -2070,6 +2643,418 @@ async function testAlerts() {
         exports.live.busy = '';
         (0, jsx_runtime_1.requestRender)();
     }
+}
+exports.timeline = {
+    list: null,
+    selectedID: '',
+    detail: null,
+    license: null,
+    burn: null,
+    error: '',
+    notice: '',
+    loading: false,
+    lastFetchAt: 0,
+    focus: false,
+    filters: { q: '', rootCause: 'all', namespace: 'all', node: 'all', windowHours: 24 },
+};
+let timelineInFlight = false;
+/** Refreshes the crash feed, the licence and the burn report. */
+async function refreshTimelines(force = false) {
+    if (timelineInFlight)
+        return;
+    const age = Date.now() - exports.timeline.lastFetchAt;
+    const every = exports.timeline.focus ? 10000 : 60000;
+    if (!force && exports.timeline.lastFetchAt > 0 && age < every)
+        return;
+    timelineInFlight = true;
+    exports.timeline.loading = exports.timeline.list === null;
+    try {
+        const f = exports.timeline.filters;
+        const [list, lic, burn] = await Promise.all([
+            api.fetchTimelines({
+                namespace: f.namespace === 'all' ? '' : f.namespace,
+                node: f.node === 'all' ? '' : f.node,
+                root_cause: f.rootCause === 'all' ? '' : f.rootCause,
+                since: `${Math.max(1, Math.round(f.windowHours))}h`,
+                limit: 300,
+            }),
+            api.fetchLicense().catch(() => exports.timeline.license),
+            api.fetchBurn().catch(() => exports.timeline.burn),
+        ]);
+        exports.timeline.list = list;
+        if (lic)
+            exports.timeline.license = lic;
+        if (burn)
+            exports.timeline.burn = burn;
+        exports.timeline.error = '';
+        exports.timeline.lastFetchAt = Date.now();
+        // Keep the selection valid: if the selected crash aged out of the window, fall back to the newest.
+        const rows = list.timelines || [];
+        if (exports.timeline.selectedID && !rows.some((r) => r.id === exports.timeline.selectedID)) {
+            exports.timeline.selectedID = '';
+            exports.timeline.detail = null;
+        }
+        if (!exports.timeline.selectedID && rows.length > 0) {
+            await selectTimeline(rows[0].id);
+        }
+        else if (exports.timeline.selectedID) {
+            // Refresh the open detail so its event list keeps up with collection.
+            await loadDetail(exports.timeline.selectedID);
+        }
+    }
+    catch (err) {
+        exports.timeline.error = err?.message || 'Could not load crash timelines.';
+    }
+    finally {
+        exports.timeline.loading = false;
+        timelineInFlight = false;
+        (0, jsx_runtime_1.requestRender)();
+    }
+}
+async function loadDetail(id) {
+    try {
+        exports.timeline.detail = await api.fetchTimeline(id);
+    }
+    catch (err) {
+        // A timeline that aged out between the list and the detail call is not an error worth shouting about.
+        if (err?.status !== 404)
+            exports.timeline.error = err?.message || 'Could not load that crash timeline.';
+        exports.timeline.detail = null;
+    }
+}
+/** Selects a crash and loads its full timeline. */
+async function selectTimeline(id) {
+    exports.timeline.selectedID = id;
+    exports.timeline.detail = null;
+    exports.timeline.error = '';
+    (0, jsx_runtime_1.requestRender)();
+    await loadDetail(id);
+    (0, jsx_runtime_1.requestRender)();
+}
+/** Applies a filter change and reloads. */
+function setTimelineFilter(patch) {
+    exports.timeline.filters = { ...exports.timeline.filters, ...patch };
+    (0, jsx_runtime_1.requestRender)();
+    void refreshTimelines(true);
+}
+/** Downloads a postmortem, surfacing an entitlement refusal as a readable notice. */
+async function exportPostmortem(id, format) {
+    exports.timeline.error = '';
+    exports.timeline.notice = '';
+    (0, jsx_runtime_1.requestRender)();
+    const err = await api.exportPostmortem(id, format);
+    if (err)
+        exports.timeline.error = err;
+    else
+        exports.timeline.notice = `Postmortem downloaded as ${format === 'json' ? 'JSON' : 'Markdown'}.`;
+    (0, jsx_runtime_1.requestRender)();
+}
+/** True when the licence allows a named feature. */
+function licensed(feature) {
+    return !!(exports.timeline.license && exports.timeline.license.features && exports.timeline.license.features[feature]);
+}
+
+  };
+  __modules["live/TimelineView"] = function(module, exports, require) {
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.renderTimelines = renderTimelines;
+// Crash Timeline workspace — the hero view.
+//
+// Split-pane master/detail: the crash feed on the left, the correlated timeline on the right.
+//
+// Two conventions matter here and are load-bearing:
+//
+//  1. Every list row and every expandable event carries a stable `key`. The JSX runtime keys component
+//     hook state by position in the tree unless a key is present (see childPathSegment in jsx-runtime),
+//     so without one an expanded JSON drawer would jump to a different row the moment a filter changes.
+//
+//  2. Relative offsets are rendered from the backend's honest precision fields. An event discovered by a
+//     scrape shows "≈-40s (±15s)", not "-40s". GPU Lens polls Kubernetes at a 15-second floor and DCGM at
+//     5 seconds, so a bare offset would be a precision the pipeline cannot deliver.
+const jsx_runtime_1 = require("../jsx-runtime");
+const store = __importStar(require("./store"));
+const store_1 = require("./store");
+const ui_1 = require("./ui");
+const ROOT_CAUSE_CHIPS = [
+    ['all', 'All'],
+    ['gpu_hardware_fault', 'GPU fault'],
+    ['container_oom_killed', 'OOMKilled'],
+    ['kubernetes_eviction_or_node_failure', 'Evicted'],
+    ['application_or_cuda_error', 'App error'],
+];
+const WINDOWS = [
+    [24, '24h'],
+    [24 * 7, '7d'],
+    [24 * 30, '30d'],
+    [24 * 90, '90d'],
+];
+/** Maps a root cause to one of the existing status tokens, so both themes keep working. */
+function rootCauseKind(rc) {
+    switch (rc) {
+        case 'gpu_hardware_fault':
+            return 'critical';
+        case 'container_oom_killed':
+            return 'warning';
+        case 'kubernetes_eviction_or_node_failure':
+            return 'blindspot';
+        default:
+            return 'info';
+    }
+}
+/** Source badge colour: GPU warm, Kubernetes cool, container neutral. */
+function sourceClass(src) {
+    return `tl-src tl-src-${src}`;
+}
+function money(v, currency = 'USD') {
+    if (v === null || v === undefined)
+        return '—';
+    const sym = currency === 'USD' ? '$' : '';
+    return `${sym}${v.toFixed(2)}`;
+}
+/** Relative offset against the crash, carrying the error bar when the source was a poll. */
+function offsetOf(ev, crashISO) {
+    const d = (new Date(ev.occurred_at).getTime() - new Date(crashISO).getTime()) / 1000;
+    const mag = Math.abs(d);
+    if (mag < 1)
+        return '0s CRASH';
+    let body;
+    if (mag < 90)
+        body = `${d > 0 ? '+' : '−'}${Math.round(mag)}s`;
+    else if (mag < 3600)
+        body = `${d > 0 ? '+' : '−'}${(mag / 60).toFixed(1)}m`;
+    else
+        body = `${d > 0 ? '+' : '−'}${(mag / 3600).toFixed(1)}h`;
+    if (ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1) {
+        return `≈${body} (±${Math.round(ev.uncertainty_seconds)}s)`;
+    }
+    return body;
+}
+function matchesQuery(t, q) {
+    if (!q.trim())
+        return true;
+    const hay = `${t.pod} ${t.namespace} ${t.node} ${t.root_cause_label} ${t.termination_reason || ''} ${t.exit_code ?? ''}`.toLowerCase();
+    return hay.includes(q.trim().toLowerCase());
+}
+// ---------------------------------------------------------------------------------------------
+// Left rail
+// ---------------------------------------------------------------------------------------------
+function CrashCard(props) {
+    const t = props.row;
+    const mins = Math.max(0, (props.nowMs - new Date(t.crash_time).getTime()) / 60000);
+    const rel = mins < 1 ? 'just now' : mins < 60 ? `${Math.round(mins)}m ago` : mins < 1440 ? `${(mins / 60).toFixed(1)}h ago` : `${(mins / 1440).toFixed(1)}d ago`;
+    return ((0, jsx_runtime_1.h)("button", { className: 'crash-card' + (props.selected ? ' is-selected' : ''), onClick: () => store.selectTimeline(t.id), title: `${t.namespace}/${t.pod} — ${t.root_cause_label}` },
+        (0, jsx_runtime_1.h)("div", { className: "crash-card-top" },
+            (0, jsx_runtime_1.h)("span", { className: "crash-pod" }, t.pod),
+            (0, jsx_runtime_1.h)("span", { className: "crash-ago" }, rel)),
+        (0, jsx_runtime_1.h)("div", { className: "crash-ns" }, t.namespace),
+        (0, jsx_runtime_1.h)("div", { className: "crash-chips" },
+            (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
+            t.exit_code !== null && t.exit_code !== undefined ? (0, jsx_runtime_1.h)("span", { className: "chip chip-exit" },
+                "exit ",
+                t.exit_code) : null,
+            t.anchor === 'stall' ? (0, jsx_runtime_1.h)("span", { className: "chip" }, "stall") : null,
+            t.has_coverage_gaps ? (0, jsx_runtime_1.h)("span", { className: "chip chip-gap", title: "Part of this window was not observed" }, "partial") : null),
+        (0, jsx_runtime_1.h)("div", { className: "crash-card-foot" },
+            (0, jsx_runtime_1.h)("span", null, t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'GPU not attributed'),
+            (0, jsx_runtime_1.h)("span", { className: "crash-cost" }, t.estimated_wasted_cost_usd !== null && t.estimated_wasted_cost_usd !== undefined
+                ? money(t.estimated_wasted_cost_usd, props.currency)
+                : (0, jsx_runtime_1.h)("span", { className: "muted", title: "No hourly rate is configured for this GPU model" }, "\u2014")))));
+}
+// ---------------------------------------------------------------------------------------------
+// Right pane
+// ---------------------------------------------------------------------------------------------
+function EventRow(props) {
+    const [open, setOpen] = (0, jsx_runtime_1.useState)(false);
+    const ev = props.ev;
+    const isCrash = Math.abs(new Date(ev.occurred_at).getTime() - new Date(props.crashISO).getTime()) < 1000 && ev.source === 'container';
+    const details = ev.details || {};
+    const keys = Object.keys(details).sort();
+    return ((0, jsx_runtime_1.h)("li", { className: 'tl-row' + (isCrash ? ' tl-row-crash' : '') },
+        (0, jsx_runtime_1.h)("div", { className: "tl-marker", "aria-hidden": "true" }),
+        (0, jsx_runtime_1.h)("div", { className: "tl-offset" }, offsetOf(ev, props.crashISO)),
+        (0, jsx_runtime_1.h)("div", { className: "tl-body" },
+            (0, jsx_runtime_1.h)("div", { className: "tl-head" },
+                (0, jsx_runtime_1.h)("span", { className: sourceClass(ev.source) }, ev.source),
+                (0, jsx_runtime_1.h)("code", { className: 'tl-code sev-' + ev.severity }, ev.code),
+                (0, jsx_runtime_1.h)("span", { className: "tl-time", title: `observed ${ev.observed_at}` }, (0, ui_1.clock)(ev.occurred_at)),
+                keys.length > 0 ? ((0, jsx_runtime_1.h)("button", { className: "tl-toggle", onClick: () => setOpen(!open), "aria-expanded": open ? 'true' : 'false' }, open ? 'Hide detail' : 'Detail')) : null),
+            (0, jsx_runtime_1.h)("div", { className: "tl-summary" }, ev.summary),
+            ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1 ? ((0, jsx_runtime_1.h)("div", { className: "tl-precision" },
+                "Found by a scrape: the exact moment is known only to within ",
+                Math.round(ev.uncertainty_seconds),
+                "s.")) : null,
+            open ? ((0, jsx_runtime_1.h)("div", { className: "tl-details" },
+                (0, jsx_runtime_1.h)("table", { className: "tl-detail-table" },
+                    (0, jsx_runtime_1.h)("tbody", null,
+                        keys.map((k) => ((0, jsx_runtime_1.h)("tr", { key: k },
+                            (0, jsx_runtime_1.h)("th", null, k),
+                            (0, jsx_runtime_1.h)("td", null, details[k])))),
+                        (0, jsx_runtime_1.h)("tr", { key: "__observed" },
+                            (0, jsx_runtime_1.h)("th", null, "observed_at"),
+                            (0, jsx_runtime_1.h)("td", null, ev.observed_at)),
+                        (0, jsx_runtime_1.h)("tr", { key: "__precision" },
+                            (0, jsx_runtime_1.h)("th", null, "precision"),
+                            (0, jsx_runtime_1.h)("td", null, ev.precision)))))) : null)));
+}
+function Detail(props) {
+    const t = props.t;
+    const canExport = store.licensed('postmortem_export');
+    return ((0, jsx_runtime_1.h)("div", { className: "tl-detail-pane" },
+        (0, jsx_runtime_1.h)("div", { className: "tl-summary-header" },
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("div", { className: "tl-title" },
+                    t.namespace,
+                    "/",
+                    (0, jsx_runtime_1.h)("strong", null, t.pod),
+                    t.container ? (0, jsx_runtime_1.h)("span", { className: "muted" },
+                        " \u00B7 ",
+                        t.container) : null),
+                (0, jsx_runtime_1.h)("div", { className: "tl-sub" },
+                    t.owner_kind ? `${t.owner_kind}/${t.owner_name} · ` : '',
+                    "node ",
+                    t.node || '—',
+                    t.restart_count > 0 ? ` · ${t.restart_count} restart(s)` : '')),
+            (0, jsx_runtime_1.h)("div", { className: "tl-actions" },
+                (0, jsx_runtime_1.h)("button", { className: "btn", disabled: !canExport, onClick: () => store.exportPostmortem(t.id, 'markdown'), title: canExport ? 'Download a paste-ready Markdown postmortem' : 'Postmortem export needs a GPU Lens Pro licence' }, "Export Markdown"),
+                (0, jsx_runtime_1.h)("button", { className: "btn", disabled: !canExport, onClick: () => store.exportPostmortem(t.id, 'json'), title: canExport ? 'Download the postmortem as JSON' : 'Postmortem export needs a GPU Lens Pro licence' }, "JSON"))),
+        (0, jsx_runtime_1.h)("div", { className: "tl-verdict" },
+            (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
+            (0, jsx_runtime_1.h)("span", { className: "tl-strength", title: "Evidence strength, not a probability (see ADR-002)" },
+                "evidence: ",
+                t.root_cause_confidence),
+            t.root_cause_rule_ref ? (0, jsx_runtime_1.h)("code", { className: "tl-rule" }, t.root_cause_rule_ref) : null),
+        (0, jsx_runtime_1.h)("p", { className: "tl-basis" }, t.root_cause_basis),
+        (0, jsx_runtime_1.h)("div", { className: "tl-facts" },
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Started"),
+                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(t.started_at))),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Crashed"),
+                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(t.crash_time))),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Ran for"),
+                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.duration)(t.run_seconds))),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Exit"),
+                (0, jsx_runtime_1.h)("strong", null,
+                    t.exit_code === null || t.exit_code === undefined ? '—' : t.exit_code,
+                    t.termination_reason ? ` (${t.termination_reason})` : '')),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "GPUs"),
+                (0, jsx_runtime_1.h)("strong", null, t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'not attributed')),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Est. cost of lost run"),
+                (0, jsx_runtime_1.h)("strong", { title: t.cost_basis || '' }, t.estimated_wasted_cost_usd !== null && t.estimated_wasted_cost_usd !== undefined
+                    ? `${money(t.estimated_wasted_cost_usd, props.currency)} (estimate)`
+                    : 'unknown'))),
+        t.gpu_uuids && t.gpu_uuids.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-uuids" }, t.gpu_uuids.map((u) => (0, jsx_runtime_1.h)("code", { key: u }, u)))) : null,
+        t.coverage_gaps && t.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-gaps" },
+            (0, jsx_runtime_1.h)("strong", null, "This timeline may be incomplete"),
+            (0, jsx_runtime_1.h)("ul", null, t.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'gap' + i }, g))))) : null,
+        (0, jsx_runtime_1.h)("h4", { className: "tl-section" }, "Correlated timeline"),
+        t.events && t.events.length > 0 ? ((0, jsx_runtime_1.h)("ol", { className: "tl-list" }, t.events.map((ev) => (0, jsx_runtime_1.h)(EventRow, { key: ev.id, ev: ev, crashISO: t.crash_time })))) : ((0, jsx_runtime_1.h)("p", { className: "muted" }, "No correlated events were recorded in this window."))));
+}
+// ---------------------------------------------------------------------------------------------
+// Workspace
+// ---------------------------------------------------------------------------------------------
+function renderTimelines(props) {
+    const list = store_1.timeline.list;
+    const lic = store_1.timeline.license;
+    const f = store_1.timeline.filters;
+    const currency = (store_1.timeline.burn && store_1.timeline.burn.currency) || 'USD';
+    const canExtend = store.licensed('extended_retention');
+    const nowMs = Date.now();
+    if (!list && store_1.timeline.loading) {
+        return (0, jsx_runtime_1.h)("div", { className: "panel" },
+            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Loading crash timelines\u2026"));
+    }
+    if (!list) {
+        return ((0, jsx_runtime_1.h)("div", { className: "panel" },
+            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Crash timelines are not available"),
+            (0, jsx_runtime_1.h)("p", { className: "muted", style: { marginTop: '8px' } }, store_1.timeline.error || 'The crash timeline has not been collected yet.'),
+            (0, jsx_runtime_1.h)("button", { className: "btn", style: { marginTop: '12px' }, onClick: () => store.refreshTimelines(true) }, "Retry")));
+    }
+    const rows = (list.timelines || []).filter((t) => matchesQuery(t, f.q));
+    return ((0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+        store_1.timeline.error ? (0, jsx_runtime_1.h)("div", { className: "banner banner-error" }, store_1.timeline.error) : null,
+        store_1.timeline.notice ? (0, jsx_runtime_1.h)("div", { className: "banner banner-ok" }, store_1.timeline.notice) : null,
+        (0, jsx_runtime_1.h)("div", { className: "tl-toolbar" },
+            (0, jsx_runtime_1.h)("input", { className: "input tl-search", type: "search", placeholder: "Search pod, namespace, node, exit code\u2026", value: f.q, onInput: (e) => store.setTimelineFilter({ q: e.target.value }) }),
+            (0, jsx_runtime_1.h)("div", { className: "tl-chips" }, ROOT_CAUSE_CHIPS.map(([key, label]) => ((0, jsx_runtime_1.h)("button", { key: key, className: 'chip chip-btn' + (f.rootCause === key ? ' is-on' : ''), onClick: () => store.setTimelineFilter({ rootCause: key }) }, label)))),
+            (0, jsx_runtime_1.h)("select", { className: "input tl-select", value: f.namespace, onChange: (e) => store.setTimelineFilter({ namespace: e.target.value }) },
+                (0, jsx_runtime_1.h)("option", { value: "all" }, "All namespaces"),
+                (list.namespaces || []).map((n) => (0, jsx_runtime_1.h)("option", { key: n, value: n, selected: f.namespace === n }, n))),
+            (0, jsx_runtime_1.h)("select", { className: "input tl-select", value: f.node, onChange: (e) => store.setTimelineFilter({ node: e.target.value }) },
+                (0, jsx_runtime_1.h)("option", { value: "all" }, "All nodes"),
+                (list.nodes || []).map((n) => (0, jsx_runtime_1.h)("option", { key: n, value: n, selected: f.node === n }, n))),
+            (0, jsx_runtime_1.h)("div", { className: "tl-windows" }, WINDOWS.map(([hours, label]) => {
+                const locked = hours > 24 && !canExtend;
+                return ((0, jsx_runtime_1.h)("button", { key: label, className: 'chip chip-btn' + (f.windowHours === hours ? ' is-on' : '') + (locked ? ' is-locked' : ''), disabled: locked, title: locked
+                        ? 'Crash-timeline retention beyond 24 hours needs a GPU Lens Pro licence. Collection, all six rules and the live console are unaffected.'
+                        : `Show crashes from the last ${label}`, onClick: () => store.setTimelineFilter({ windowHours: hours }) },
+                    label,
+                    locked ? ' · Pro' : ''));
+            }))),
+        list.coverage_gaps && list.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "banner banner-warn" },
+            (0, jsx_runtime_1.h)("strong", null, "Some telemetry was missing in this window."),
+            " Crash timelines drawn across it may be incomplete.",
+            (0, jsx_runtime_1.h)("ul", { style: { margin: '6px 0 0 18px' } }, list.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'cg' + i }, g))))) : null,
+        rows.length === 0 ? ((0, jsx_runtime_1.h)(ui_1.Empty, { title: `All GPU workloads clean in the last ${f.windowHours >= 24 ? Math.round(f.windowHours / 24) + 'd' : f.windowHours + 'h'}` },
+            (0, jsx_runtime_1.h)("p", null,
+                "No GPU workload crashed in this window. GPU Lens is holding ",
+                list.stored_events,
+                " timeline event(s) and keeps ",
+                Math.round(list.retention_hours),
+                " hour(s) of history."),
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Want to see what a crash looks like? The built-in simulation has a correlated XID 79 \u2192 exit 137 scenario that needs no GPUs."),
+            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onOpenSimulation }, "Open the simulation crash scenario \u2192"))) : ((0, jsx_runtime_1.h)("div", { className: "tl-split" },
+            (0, jsx_runtime_1.h)("aside", { className: "tl-rail" },
+                (0, jsx_runtime_1.h)("div", { className: "tl-rail-head" },
+                    rows.length,
+                    " crash",
+                    rows.length === 1 ? '' : 'es',
+                    list.total > rows.length ? (0, jsx_runtime_1.h)("span", { className: "muted" },
+                        " of ",
+                        list.total) : null),
+                (0, jsx_runtime_1.h)("div", { className: "tl-rail-list" }, rows.map((t) => ((0, jsx_runtime_1.h)(CrashCard, { key: t.id, row: t, selected: t.id === store_1.timeline.selectedID, currency: currency, nowMs: nowMs }))))),
+            (0, jsx_runtime_1.h)("section", { className: "tl-pane" }, store_1.timeline.detail
+                ? (0, jsx_runtime_1.h)(Detail, { t: store_1.timeline.detail, lic: lic, currency: currency })
+                : (0, jsx_runtime_1.h)("div", { className: "panel" },
+                    (0, jsx_runtime_1.h)("p", { className: "muted" }, "Select a crash to see its correlated timeline.")))))));
 }
 
   };

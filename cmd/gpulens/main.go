@@ -23,6 +23,7 @@ import (
 	"github.com/Sievehouse/gpu-lens/internal/audit"
 	"github.com/Sievehouse/gpu-lens/internal/config"
 	"github.com/Sievehouse/gpu-lens/internal/fleet"
+	"github.com/Sievehouse/gpu-lens/internal/license"
 	"github.com/Sievehouse/gpu-lens/internal/live"
 	"github.com/Sievehouse/gpu-lens/internal/rules"
 	"github.com/Sievehouse/gpu-lens/internal/source"
@@ -32,6 +33,9 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := config.DefaultConfig()
+
+	var noTimeline bool
+	var digestEveryHours float64
 
 	flag.StringVar(&cfg.ListenAddr, "listen", cfg.ListenAddr, "HTTP listen address")
 	flag.StringVar(&cfg.Source.Mode, "mode", cfg.Source.Mode, "Startup mode: fixture (simulated demo first) or live (start live collection at boot)")
@@ -85,6 +89,12 @@ func main() {
 	var fleetInterval float64
 	flag.Var(&peerFlags, "peer", "Another GPU Lens instance to show on the Fleet tab, as name=https://host:8080 (repeatable; user:pass@ in the URL for basic auth)")
 	flag.Float64Var(&fleetInterval, "fleet-interval", 15, "Seconds between polls of each fleet peer")
+	flag.StringVar(&cfg.LicenseKey, "license-key", "", "GPU Lens licence key, verified offline (prefer GPULENS_LICENSE_KEY or -license-key-file)")
+	flag.StringVar(&cfg.LicenseKeyFile, "license-key-file", "", "File holding the GPU Lens licence key")
+	flag.BoolVar(&noTimeline, "no-crash-timeline", false, "Do not collect the GPU crash timeline")
+	flag.StringVar(&cfg.Timeline.StoreDir, "timeline-dir", cfg.Timeline.StoreDir, "Directory for the crash-timeline event segments (default: memory only, lost on restart)")
+	flag.Float64Var(&cfg.Timeline.RetentionHours, "timeline-retention-hours", cfg.Timeline.RetentionHours, "Crash-timeline retention in hours (24 without a licence, up to 2160 with one)")
+	flag.Float64Var(&digestEveryHours, "weekly-digest-hours", 0, "Send the waste & crash digest every N hours (0 = off; 168 is weekly). Needs a Pro licence and an alert destination.")
 	flag.Parse()
 
 	if showVersion {
@@ -192,6 +202,15 @@ func main() {
 	// The web console and the scenarios are built into the binary. A folder is read only when one is asked for.
 	explicit := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	cfg.Timeline.ApplyEnv(os.Getenv)
+	if noTimeline {
+		cfg.Timeline.Enabled = false
+	}
+	if err := cfg.Timeline.Validate(); err != nil {
+		logger.Error("invalid crash-timeline settings", "error", err)
+		os.Exit(1)
+	}
+
 	var fixtureSource *source.FixtureSource
 	if explicit["fixtures-dir"] || os.Getenv("GPULENS_FIXTURES_DIR") != "" {
 		fixtureSource, err = source.NewFixtureSource(cfg.Source.FixturesDir, cfg.Source.DefaultScenarioID)
@@ -260,6 +279,34 @@ func main() {
 		os.Exit(1)
 	}
 	apiServer.SetFleet(hub)
+
+	// Report the resolved entitlement once at startup. A licence problem is never fatal: the instance
+	// runs Free and says so, because losing the console over a billing question during an incident
+	// would be indefensible.
+	lic := liveEngine.License()
+	switch {
+	case lic.Valid:
+		logger.Info("GPU Lens licence accepted", "tier", lic.Tier, "org", lic.Org,
+			"max_nodes", lic.MaxNodes, "max_clusters", lic.MaxClusters, "retention_days", lic.RetentionDays,
+			"expires_at", expiryLabel(lic))
+	case lic.Source != "none":
+		logger.Warn("running in Free mode", "reason", lic.Reason)
+	}
+	if cfg.Timeline.Enabled && cfg.Timeline.StoreDir == "" {
+		logger.Warn("the crash timeline is kept in memory only and will be lost on restart; set -timeline-dir to keep it")
+	}
+
+	digestStop := make(chan struct{})
+	if digestEveryHours > 0 {
+		if !lic.Has(license.FeatureWeeklyDigest) {
+			logger.Warn("the weekly waste & crash digest needs a GPU Lens Pro licence; it will not be sent")
+		} else if !notifier.Enabled() {
+			logger.Warn("the weekly digest is enabled but no alert destination is configured; it will not be sent")
+		} else {
+			go liveEngine.RunWeeklyDigest(digestStop, time.Duration(digestEveryHours*float64(time.Hour)))
+		}
+	}
+	defer close(digestStop)
 	hubCtx, hubCancel := context.WithCancel(context.Background())
 	defer hubCancel()
 	go hub.Run(hubCtx)
@@ -367,4 +414,12 @@ func listensOnLoopbackOnly(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// expiryLabel renders a licence expiry for the startup log, including the perpetual case.
+func expiryLabel(lic license.Status) string {
+	if lic.ExpiresAt == nil {
+		return "never"
+	}
+	return lic.ExpiresAt.Format(time.RFC3339)
 }

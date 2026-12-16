@@ -38,6 +38,7 @@ const (
 	EventResolved        = "incident.resolved"
 	EventSeverityChanged = "incident.severity_changed"
 	EventTest            = "test"
+	// EventWeeklyDigestType is declared in digest.go as EventWeeklyDigest.
 
 	// Schema identifies the generic webhook payload format.
 	Schema = "gpulens.alert/v1"
@@ -151,7 +152,9 @@ type Event struct {
 	DurationSeconds  float64      `json:"duration_seconds,omitempty"`
 	ConsoleURL       string       `json:"console_url,omitempty"`
 	Message          string       `json:"message,omitempty"`
-	GPULensVersion   string       `json:"gpulens_version"`
+	// Digest is set only on digest.weekly events.
+	Digest         *Digest `json:"digest,omitempty"`
+	GPULensVersion string  `json:"gpulens_version"`
 }
 
 // Meta describes where the incidents came from.
@@ -603,6 +606,10 @@ func newID() string {
 
 // SlackMessage renders an event as a Slack incoming-webhook message (text fallback plus Block Kit blocks).
 func SlackMessage(ev Event) map[string]interface{} {
+	// A digest is a different shape of message: it has no incident to describe.
+	if ev.Type == EventWeeklyDigest && ev.Digest != nil {
+		return SlackDigest(*ev.Digest)
+	}
 	prefix := ""
 	if ev.Emulated {
 		prefix = "[EMULATED] "

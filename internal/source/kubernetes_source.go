@@ -22,6 +22,40 @@ import (
 // GPUResourceName is the extended resource advertised by the NVIDIA Kubernetes device plugin.
 const GPUResourceName = "nvidia.com/gpu"
 
+// AMDGPUResourceName is the extended resource advertised by the AMD Kubernetes device plugin.
+const AMDGPUResourceName = "amd.com/gpu"
+
+// gpuResourceNames lists every extended resource GPU Lens counts as "this pod is holding a GPU".
+// Until this existed only nvidia.com/gpu was recognised, so every AMD GPU pod was silently dropped by
+// normalizePod and never appeared in capacity, incidents or crash timelines.
+var gpuResourceNames = []string{GPUResourceName, AMDGPUResourceName}
+
+// gpuVendorPrefixes are the extended-resource namespaces whose other resources (MIG slices, shared GPUs)
+// are reported as "present but not modelled".
+var gpuVendorPrefixes = []string{"nvidia.com/", "amd.com/"}
+
+// isGPUResource reports whether an extended resource name is one of the whole-GPU resources.
+func isGPUResource(name string) bool {
+	for _, n := range gpuResourceNames {
+		if name == n {
+			return true
+		}
+	}
+	return false
+}
+
+// resourceGPUs returns the GPU count a resource map asks for, across every known vendor.
+func resourceGPUs(m map[string]string) int {
+	for _, name := range gpuResourceNames {
+		if v, ok := m[name]; ok {
+			if n := parseQuantityInt(v); n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
 const (
 	k8sPageLimit = 500
 	k8sMaxPages  = 40
@@ -157,13 +191,16 @@ type K8sResourceAccess struct {
 
 // K8sLiveResult is the outcome of one live collection from the Kubernetes API.
 type K8sLiveResult struct {
-	Version        string
-	Platform       string
-	Emulated       bool
-	Nodes          []domain.NodeState
-	Pods           []domain.WorkloadPod
-	Events         []domain.K8sEvent
-	Access         []K8sResourceAccess
+	Version  string
+	Platform string
+	Emulated bool
+	Nodes    []domain.NodeState
+	Pods     []domain.WorkloadPod
+	Events   []domain.K8sEvent
+	Access   []K8sResourceAccess
+	// TimelineEvents are the container-termination and Kubernetes-warning facts extracted from this
+	// collection, ready for the crash-timeline event store. Empty when the crash timeline is off.
+	TimelineEvents []domain.TimelineEvent
 	TotalNodes     int
 	GPUNodes       int
 	TotalPodsSeen  int
@@ -210,17 +247,32 @@ func (ks *KubernetesSource) CollectLive(ctx context.Context) (*K8sLiveResult, er
 		}
 	}
 
-	pods, podAccess, totalPods, podErr := ks.fetchPods(ctx)
+	observedAt := time.Now().UTC()
+	pods, terms, podAccess, totalPods, podErr := ks.fetchPodsDetailed(ctx)
 	res.Access = append(res.Access, podAccess)
 	if podErr == nil {
 		res.Pods = pods
 		res.TotalPodsSeen = totalPods
+		for _, pod := range pods {
+			if recs := terms[pod.Namespace+"/"+pod.Name]; len(recs) > 0 {
+				res.TimelineEvents = append(res.TimelineEvents, PodTimelineEvents(pod, recs, observedAt)...)
+			}
+		}
 	}
 
 	events, evAccess, evErr := ks.fetchEvents(ctx)
 	res.Access = append(res.Access, evAccess)
 	if evErr == nil {
 		res.Events = events
+		gpuNodes, gpuPods := gpuScopeOf(res.Nodes, res.Pods)
+		for _, ev := range events {
+			if !eventTouchesGPUWorkload(ev, gpuNodes, gpuPods) {
+				continue
+			}
+			if tev, ok := EventTimelineEvent(ev, observedAt); ok {
+				res.TimelineEvents = append(res.TimelineEvents, tev)
+			}
+		}
 	}
 
 	if nodeErr == nil && podErr == nil {
@@ -355,10 +407,16 @@ func (ks *KubernetesSource) fetchNodes(ctx context.Context) ([]domain.NodeState,
 			raw := page.(*k8sNodeList)
 			for _, item := range raw.Items {
 				out = append(out, normalizeNode(item))
-				// Other NVIDIA extended resources (MIG slices, shared GPUs) are reported but not modeled.
+				// Other vendor extended resources (MIG slices, shared GPUs) are reported but not modeled.
 				for res := range item.Status.Capacity {
-					if strings.HasPrefix(res, "nvidia.com/") && res != GPUResourceName {
-						other[res] = true
+					if isGPUResource(res) {
+						continue
+					}
+					for _, prefix := range gpuVendorPrefixes {
+						if strings.HasPrefix(res, prefix) {
+							other[res] = true
+							break
+						}
 					}
 				}
 			}
@@ -376,8 +434,8 @@ func (ks *KubernetesSource) fetchNodes(ctx context.Context) ([]domain.NodeState,
 }
 
 func normalizeNode(item k8sNodeItem) domain.NodeState {
-	capGPUs := parseQuantityInt(item.Status.Capacity[GPUResourceName])
-	allocGPUs := parseQuantityInt(item.Status.Allocatable[GPUResourceName])
+	capGPUs := resourceGPUs(item.Status.Capacity)
+	allocGPUs := resourceGPUs(item.Status.Allocatable)
 	ready := false
 	var conds []domain.NodeCondition
 	for _, c := range item.Status.Conditions {
@@ -396,10 +454,7 @@ func normalizeNode(item k8sNodeItem) domain.NodeState {
 	for _, t := range item.Spec.Taints {
 		taints = append(taints, fmt.Sprintf("%s=%s:%s", t.Key, t.Value, t.Effect))
 	}
-	model := item.Metadata.Labels["nvidia.com/gpu.product"]
-	if model == "" {
-		model = "NVIDIA Datacenter GPU"
-	}
+	model := gpuModelFromLabels(item.Metadata.Labels)
 	return domain.NodeState{
 		Name:           item.Metadata.Name,
 		Ready:          ready,
@@ -484,32 +539,73 @@ type k8sPodItem struct {
 }
 
 func containerGPUs(c k8sContainerSpec) int {
-	if v, ok := c.Resources.Limits[GPUResourceName]; ok {
-		return parseQuantityInt(v)
+	if n := resourceGPUs(c.Resources.Limits); n > 0 {
+		return n
 	}
-	if v, ok := c.Resources.Requests[GPUResourceName]; ok {
-		return parseQuantityInt(v)
-	}
-	return 0
+	return resourceGPUs(c.Resources.Requests)
 }
 
 func (ks *KubernetesSource) fetchPods(ctx context.Context) ([]domain.WorkloadPod, K8sResourceAccess, int, error) {
+	out, _, access, _, err := ks.fetchPodsDetailed(ctx)
+	if err != nil {
+		return nil, access, 0, err
+	}
+	return out, access, access.Items, nil
+}
+
+// fetchPodsDetailed lists GPU pods and, alongside the normalized pods the rules engine consumes, keeps every
+// container's termination state. normalizePod collapses a pod down to its single most recent termination;
+// a crash timeline needs each container separately, because a multi-container GPU pod can lose its sidecar
+// and its trainer for different reasons seconds apart.
+func (ks *KubernetesSource) fetchPodsDetailed(ctx context.Context) ([]domain.WorkloadPod, map[string][]ContainerTerminationRecord, K8sResourceAccess, int, error) {
 	var out []domain.WorkloadPod
+	terms := make(map[string][]ContainerTerminationRecord)
 	access, err := ks.listPaged(ctx, "pods", "/api/v1/pods", nil,
 		func() interface{} { return &k8sPodList{} },
 		func(page interface{}) (int, string) {
 			raw := page.(*k8sPodList)
 			for _, item := range raw.Items {
-				if pod, ok := normalizePod(item); ok {
-					out = append(out, pod)
+				pod, ok := normalizePod(item)
+				if !ok {
+					continue
+				}
+				out = append(out, pod)
+				if recs := containerTerminations(item); len(recs) > 0 {
+					terms[pod.Namespace+"/"+pod.Name] = recs
 				}
 			}
 			return len(raw.Items), raw.Metadata.Continue
 		})
 	if err != nil {
-		return nil, access, 0, err
+		return nil, nil, access, 0, err
 	}
-	return out, access, access.Items, nil
+	return out, terms, access, access.Items, nil
+}
+
+// containerTerminations reads both state.terminated and lastState.terminated for every container.
+func containerTerminations(item k8sPodItem) []ContainerTerminationRecord {
+	var out []ContainerTerminationRecord
+	for _, cs := range item.Status.ContainerStatuses {
+		if t := cs.State.Terminated; t != nil && !t.FinishedAt.IsZero() {
+			out = append(out, ContainerTerminationRecord{
+				Container: cs.Name, RestartCount: cs.RestartCount, State: "terminated",
+				Termination: domain.ContainerTermination{
+					ExitCode: t.ExitCode, Reason: t.Reason, Message: t.Message,
+					StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
+				},
+			})
+		}
+		if t := cs.LastState.Terminated; t != nil && !t.FinishedAt.IsZero() {
+			out = append(out, ContainerTerminationRecord{
+				Container: cs.Name, RestartCount: cs.RestartCount, State: "last_terminated",
+				Termination: domain.ContainerTermination{
+					ExitCode: t.ExitCode, Reason: t.Reason, Message: t.Message,
+					StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
+				},
+			})
+		}
+	}
+	return out
 }
 
 // normalizePod keeps only pods that request GPUs and only non-sensitive fields.
@@ -715,5 +811,213 @@ func normalizeEvent(ev k8sEventItem) domain.K8sEvent {
 		Count:                   count,
 		FirstTimestamp:          first,
 		LastTimestamp:           last,
+	}
+}
+
+// gpuModelFromLabels reads the GPU product name advertised by whichever device plugin / GPU feature
+// discovery is installed, falling back to a vendor-neutral label rather than claiming NVIDIA.
+func gpuModelFromLabels(labels map[string]string) string {
+	for _, key := range []string{
+		"nvidia.com/gpu.product",
+		"amd.com/gpu.product",
+		"amd.com/gpu.device-id",
+		"gpu.model",
+	} {
+		if v := strings.TrimSpace(labels[key]); v != "" {
+			return v
+		}
+	}
+	if _, ok := labels["amd.com/gpu.present"]; ok {
+		return "AMD Instinct GPU"
+	}
+	return "Datacenter GPU"
+}
+
+// ----------------------------------------------------------------------------------------------
+// Crash timeline: container termination and Kubernetes warning events
+// ----------------------------------------------------------------------------------------------
+
+// timelineWarningReasons are the Kubernetes Warning event reasons that belong on a crash timeline.
+// Anything else is noise for this purpose (it still reaches the rules engine through snapshot.Events).
+var timelineWarningReasons = map[string]domain.Severity{
+	"OOMKilling":             domain.SeverityCritical,
+	"OOMKilled":              domain.SeverityCritical,
+	"Evicted":                domain.SeverityCritical,
+	"Preempted":              domain.SeverityWarning,
+	"Preempting":             domain.SeverityWarning,
+	"NodeNotReady":           domain.SeverityCritical,
+	"NodeHasDiskPressure":    domain.SeverityWarning,
+	"FailedScheduling":       domain.SeverityWarning,
+	"BackOff":                domain.SeverityWarning,
+	"Unhealthy":              domain.SeverityWarning,
+	"Failed":                 domain.SeverityWarning,
+	"FailedCreatePodSandBox": domain.SeverityWarning,
+	"FailedMount":            domain.SeverityWarning,
+	"ContainerGCFailed":      domain.SeverityInfo,
+	"SystemOOM":              domain.SeverityCritical,
+	"TaskHung":               domain.SeverityCritical,
+}
+
+// TimelineReasonSeverity exposes the crash-timeline reason table for tests and for the fixture path.
+func TimelineReasonSeverity(reason string) (domain.Severity, bool) {
+	sev, ok := timelineWarningReasons[reason]
+	return sev, ok
+}
+
+// terminationCode renders a container termination as a stable timeline code.
+// OOMKilled is named explicitly because exit 137 alone is ambiguous (any SIGKILL produces it).
+func terminationCode(t domain.ContainerTermination) string {
+	if strings.EqualFold(t.Reason, "OOMKilled") {
+		return "OOMKilled"
+	}
+	return fmt.Sprintf("ExitCode:%d", t.ExitCode)
+}
+
+// PodTimelineEvents turns the container termination state of one GPU pod into timeline events.
+//
+// Both state.terminated and lastState.terminated are read, per container. normalizePod keeps only the most
+// recent termination across the whole pod for the rules engine; a crash timeline needs each one, because a
+// multi-container GPU pod can lose its sidecar and its trainer for different reasons seconds apart.
+//
+// Container timestamps come from the kubelet and are authoritative, so these events are PrecisionExact
+// even though GPU Lens discovered them on a poll.
+func PodTimelineEvents(pod domain.WorkloadPod, statuses []ContainerTerminationRecord, observedAt time.Time) []domain.TimelineEvent {
+	out := make([]domain.TimelineEvent, 0, len(statuses)*2)
+	for _, rec := range statuses {
+		t := rec.Termination
+		if t.FinishedAt.IsZero() {
+			continue
+		}
+		sev := domain.SeverityCritical
+		if t.ExitCode == 0 {
+			sev = domain.SeverityInfo
+		}
+		details := map[string]string{
+			"exit_code":     strconv.Itoa(t.ExitCode),
+			"reason":        t.Reason,
+			"restart_count": strconv.Itoa(rec.RestartCount),
+			"state":         rec.State,
+		}
+		if msg := strings.TrimSpace(t.Message); msg != "" {
+			// kubelet stores up to 4096 bytes of the container's own tail here. It is the only log-like
+			// signal available under strictly read-only RBAC, because pods/log is deliberately not granted.
+			details["message"] = truncateRunes(msg, 4096)
+		}
+		if !t.StartedAt.IsZero() {
+			details["started_at"] = t.StartedAt.UTC().Format(time.RFC3339)
+			out = append(out, domain.TimelineEvent{
+				Source: domain.TimelineSourceContainer, Severity: domain.SeverityInfo,
+				OccurredAt: t.StartedAt.UTC(), ObservedAt: observedAt.UTC(), Precision: domain.PrecisionExact,
+				Node: pod.NodeName, Namespace: pod.Namespace, Pod: pod.Name, Container: rec.Container,
+				Code:    "ContainerStarted",
+				Summary: fmt.Sprintf("Container %s started on node %s", rec.Container, pod.NodeName),
+			})
+		}
+		out = append(out, domain.TimelineEvent{
+			Source: domain.TimelineSourceContainer, Severity: sev,
+			OccurredAt: t.FinishedAt.UTC(), ObservedAt: observedAt.UTC(), Precision: domain.PrecisionExact,
+			Node: pod.NodeName, Namespace: pod.Namespace, Pod: pod.Name, Container: rec.Container,
+			Code: terminationCode(t),
+			Summary: fmt.Sprintf("Container %s terminated: exit code %d (%s)",
+				rec.Container, t.ExitCode, orUnknown(t.Reason)),
+			Details: details,
+		})
+	}
+	return out
+}
+
+// ContainerTerminationRecord is one container's termination together with which status field it came from.
+type ContainerTerminationRecord struct {
+	Container    string
+	RestartCount int
+	// State is "terminated" (current) or "last_terminated" (the previous run of a restarted container).
+	State       string
+	Termination domain.ContainerTermination
+}
+
+// EventTimelineEvent converts a normalized Kubernetes Warning event into a timeline event, if its reason
+// is one the crash timeline cares about. Kubernetes event timestamps are authoritative.
+func EventTimelineEvent(ev domain.K8sEvent, observedAt time.Time) (domain.TimelineEvent, bool) {
+	sev, ok := timelineWarningReasons[ev.Reason]
+	if !ok {
+		return domain.TimelineEvent{}, false
+	}
+	at := ev.LastTimestamp
+	if at.IsZero() {
+		at = ev.FirstTimestamp
+	}
+	if at.IsZero() {
+		return domain.TimelineEvent{}, false
+	}
+	namespace, pod := "", ""
+	if strings.EqualFold(ev.InvolvedObjectKind, "Pod") {
+		namespace, pod = ev.InvolvedObjectNamespace, ev.InvolvedObjectName
+	}
+	details := map[string]string{
+		"involved_object": ev.InvolvedObjectKind + "/" + ev.InvolvedObjectName,
+		"component":       ev.SourceComponent,
+		"count":           strconv.Itoa(ev.Count),
+		"type":            ev.Type,
+	}
+	if !ev.FirstTimestamp.IsZero() {
+		details["first_timestamp"] = ev.FirstTimestamp.UTC().Format(time.RFC3339)
+	}
+	return domain.TimelineEvent{
+		ID:         "tev-k8s-" + ev.ID,
+		Source:     domain.TimelineSourceKubernetes,
+		Severity:   sev,
+		OccurredAt: at.UTC(), ObservedAt: observedAt.UTC(), Precision: domain.PrecisionExact,
+		Node: ev.NodeName, Namespace: namespace, Pod: pod,
+		Code:    ev.Reason,
+		Summary: truncateRunes(strings.TrimSpace(ev.Message), 400),
+		Details: details,
+	}, true
+}
+
+func orUnknown(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "no reason reported"
+	}
+	return s
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// gpuScopeOf returns the set of GPU node names and the set of "namespace/pod" keys for GPU pods.
+// Kubernetes emits Warning events for the whole cluster; a GPU crash timeline only wants the ones that
+// touch GPU workloads or the nodes carrying them.
+func gpuScopeOf(nodes []domain.NodeState, pods []domain.WorkloadPod) (map[string]bool, map[string]bool) {
+	gpuNodes := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		if n.GPUCapacity > 0 || n.GPUAllocatable > 0 {
+			gpuNodes[n.Name] = true
+		}
+	}
+	gpuPods := make(map[string]bool, len(pods))
+	for _, p := range pods {
+		gpuPods[p.Namespace+"/"+p.Name] = true
+		if p.NodeName != "" {
+			// A pod can be bound to a node whose inventory we could not read (403 on nodes).
+			gpuNodes[p.NodeName] = true
+		}
+	}
+	return gpuNodes, gpuPods
+}
+
+// eventTouchesGPUWorkload reports whether a Warning event concerns a GPU pod or a GPU node.
+func eventTouchesGPUWorkload(ev domain.K8sEvent, gpuNodes, gpuPods map[string]bool) bool {
+	switch {
+	case strings.EqualFold(ev.InvolvedObjectKind, "Pod"):
+		return gpuPods[ev.InvolvedObjectNamespace+"/"+ev.InvolvedObjectName]
+	case strings.EqualFold(ev.InvolvedObjectKind, "Node"):
+		return gpuNodes[ev.InvolvedObjectName]
+	default:
+		return ev.NodeName != "" && gpuNodes[ev.NodeName]
 	}
 }

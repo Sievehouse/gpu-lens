@@ -108,3 +108,48 @@ python3 tests/live_blackbox.py both # the real Go binary and the Python runtime:
 - AMD GPUs are evaluated by the utilization, memory, thermal, power and ECC rules. NVIDIA-specific signals (Xid, NVLink, row remapping) have no AMD equivalent in GPU Lens yet; Check Everything says so.
 - The Python runtime (used when Go is not installed) reads Prometheus with one instant query: no history backfill, no scrape-target audit, no clock-skew check. Those three preflight checks say so rather than pretending.
 - MIG slices and shared-GPU resources appear as separate devices but are not part of the capacity math.
+
+
+---
+
+## Crash timeline, cost and licensing
+
+Added in the crash-timeline release. Full guides: [CRASH_TIMELINE.md](CRASH_TIMELINE.md),
+[LICENSING.md](LICENSING.md), and [FAKE_GPU_DEMO.md](FAKE_GPU_DEMO.md) for an end-to-end run on a
+laptop with no GPUs.
+
+| Flag | Environment variable | Default | What it does |
+| :-- | :-- | :-- | :-- |
+| `--no-crash-timeline` | `GPULENS_TIMELINE_ENABLED=false` | on | Stop collecting the crash timeline entirely |
+| `--timeline-dir` | `GPULENS_TIMELINE_DIR` | *(empty)* | Where to keep the event segments. Empty means memory only: the timeline is lost on restart, and the console says so |
+| `--timeline-retention-hours` | `GPULENS_TIMELINE_RETENTION_HOURS` | `24` | How far back events are kept. Capped at 24 without a licence; a licence raises the ceiling to its `retention_days`, up to 2160 (90 days) |
+| — | `GPULENS_TIMELINE_DEDUP_SECONDS` | `120` | Suppression window for a standing fact re-reported by every scrape |
+| `--license-key` | `GPULENS_LICENSE_KEY` | *(none)* | Licence key, verified offline. Prefer the environment variable or a file over the flag, which is visible in `ps` |
+| `--license-key-file` | — | *(none)* | Read the key from a file, for a Kubernetes Secret mount |
+| — | `GPULENS_LICENSE_PUBLIC_KEY` | *(compiled in)* | Verify against a different public key, for an internal distribution |
+| `--weekly-digest-hours` | — | `0` (off) | Send the waste & crash digest every N hours (168 is weekly). Needs a Pro licence and an alert destination |
+
+### Endpoints
+
+| | |
+| :-- | :-- |
+| `GET /api/v1/live/timelines` | Crash feed. Filters: `namespace`, `node`, `root_cause`, `since` (RFC3339 or a duration like `24h`), `limit` |
+| `GET /api/v1/live/timelines/{id}` | One full timeline with every correlated event |
+| `GET /api/v1/live/timelines/{id}/export?format=markdown\|json` | Redacted postmortem. `402` without a licence; the timeline itself is never gated |
+| `GET /api/v1/live/burn` | Idle burn and crashed-run waste against the configured rate card |
+| `GET /api/v1/live/license` | Resolved entitlement. Never returns the key |
+| `GET /api/v1/timelines` | The same crash feed for the offline simulation |
+
+### Honest limits
+
+- **Collection is poll-based.** Kubernetes is floored at 15 s and DCGM at 5 s, and dcgm-exporter has its
+  own interval on top. A fault found between two scrapes is reported with its uncertainty
+  (`≈-90s (±5s)`), not as an exact offset.
+- **Kubernetes deletes warning events about an hour after they fire.** If GPU Lens was not running, those
+  events are gone from the API server; the timeline reports the gap instead of looking clean.
+- **No container logs.** `pods/log` is deliberately outside the read-only RBAC, so the *application or
+  CUDA error* verdict is a residual, never a positive finding. The kubelet's
+  `state.terminated.message` tail is shown when present.
+- **Without `--timeline-dir` the timeline is memory-only.** The Crash Timelines view and the console both
+  say so rather than letting you assume it survives a restart.
+- **The Python runtime does not implement these routes** and returns `404` for them; use the Go binary.

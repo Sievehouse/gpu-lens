@@ -1,4 +1,4 @@
-.PHONY: all demo live live-lab build test test-live verify-local fixtures frontend lint docker-up clean vuln helm-lint release-snapshot docker-multiarch
+.PHONY: all demo live live-lab build test test-live verify-local fixtures frontend lint docker-up clean vuln helm-lint release-snapshot docker-multiarch license-keygen license-key
 
 GO_BIN := $(shell command -v go 2>/dev/null)
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -66,7 +66,18 @@ docker-up:
 	docker compose up --build
 
 clean:
-	rm -rf bin/ gpulens.db gpulens-state.json
+	rm -rf bin/ gpulens.db gpulens-state.json gpulens-timeline/
+
+## Generate a development Ed25519 licence keypair (see docs/LICENSING.md)
+license-keygen:
+	go run ./cmd/licensegen -keygen
+
+## Mint a development Pro licence key: make license-key PRIVATE=<base64url-private-key> ORG="My Org"
+license-key:
+	@test -n "$(PRIVATE)" || (echo "Set PRIVATE=<base64url private key> (run 'make license-keygen' first)" && exit 1)
+	@go run ./cmd/licensegen -private "$(PRIVATE)" -org "$(or $(ORG),Local development)" \
+		-tier $(or $(TIER),pro) -nodes $(or $(NODES),16) -clusters $(or $(CLUSTERS),4) \
+		-retention $(or $(RETENTION),90) -days $(or $(DAYS),365)
 
 ## Scan Go code and the standard library for known vulnerabilities (needs network access to vuln.go.dev)
 vuln:

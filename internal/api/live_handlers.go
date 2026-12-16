@@ -36,6 +36,7 @@ func (s *Server) SetLiveEngine(engine *live.Engine) {
 	s.mux.HandleFunc("/api/v1/live/alerts", s.handleLiveAlerts)
 	s.mux.HandleFunc("/api/v1/live/alerts/test", s.handleLiveAlertsTest)
 	s.mux.HandleFunc("/api/v1/live/summary", s.handleLiveSummary)
+	s.registerTimelineRoutes()
 }
 
 // SetFleet attaches the multi-cluster hub behind GET /api/v1/fleet.
