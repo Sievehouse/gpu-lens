@@ -18,6 +18,10 @@
 
 **GPU Lens** is a self-hosted, strictly **read-only** console that tells you what your GPUs are doing *right now* and why something is wrong. It reads NVIDIA GPUs through `nvidia-smi`, DCGM Exporter, Prometheus and the Kubernetes API (and AMD GPUs through `amd-smi`, experimental), correlates the signals, and turns them into deterministic, evidence-backed incidents and transparent capacity audits. No AI/LLM calls, no cluster changes, no guesswork.
 
+When a GPU workload dies, GPU Lens puts the container's exit reason, the Kubernetes events and the GPU
+fault counters on **one timeline**, with a deterministic verdict and a paste-ready postmortem —
+instead of leaving you to piece it together across three tools at 2am.
+
 It has two views, one click apart:
 
 1. **Go Live** — the default. Real telemetry from this machine, your cluster, or a whole fleet of clusters, with a "check everything" preflight, alerts and an audit trail.
@@ -37,6 +41,8 @@ Press nothing: GPU Lens opens on Go Live and immediately checks every source in 
 
 | You get | What it means |
 | :-- | :-- |
+| **Crash Timelines** | Every GPU workload crash with its container exit, Kubernetes events and GPU faults on one chronological timeline, a deterministic root cause, and a redacted postmortem export ([docs/CRASH_TIMELINE.md](docs/CRASH_TIMELINE.md)) |
+| **GPU burn & waste** | Idle GPU burn ($/hr and $/mo) and the estimated cost of crashed runs, against a rate card you configure — clearly labelled estimates, never billed amounts |
 | **Check Everything** preflight | Every layer graded pass / warn / fail with a plain-language reason and a hint on how to fix it: GPU Lens itself, host, local NVIDIA and AMD drivers, DCGM, Prometheus, Kubernetes, and cross-source correlation |
 | **GPU cards** | Utilization, VRAM, temperature, power, fan, P-state, throttle reasons, PCIe link, sparklines, and the processes or pods using each GPU |
 | **Incidents with evidence** | Opened when a rule fires, tracked while it lasts, moved to a resolved log when it clears — never silently dropped |
@@ -62,7 +68,7 @@ Full guide, HTTP API and limits: [`docs/LIVE.md`](docs/LIVE.md).
 
 ---
 
-## 2. Simulation — six scenarios, zero setup
+## 2. Simulation — seven scenarios, zero setup
 
 Press **Open the simulation** (top right of Go Live) or open `/?view=demo`. Pick a scenario in the banner:
 
@@ -74,6 +80,7 @@ Press **Open the simulation** (top right of Go Live) or open `/?view=demo`. Pick
 | 4 | Persistently low utilization | Low SM use *with* VRAM residency shown as contradicting evidence |
 | 5 | Workload failure correlation | XID 79 crash vs a healthy-GPU OOMKilled crash |
 | 6 | Stale & uncorrelated telemetry | The blind-spot banner; missing data is never green |
+| 7 | **GPU crash timeline** | Thermal throttle → PCIe replay spike → XID 79 → health FAIL → exit 1, next to a contrasting OOMKill on healthy GPUs |
 
 ![Simulation — overview](docs/screenshots/05-simulation-overview.png)
 
@@ -92,6 +99,7 @@ GPU Lens does not replace your metrics stack; it reads it. The question it answe
 | | **GPU Lens** | **DCGM exporter + Grafana** | **NVIDIA NVSentinel** | **nvitop** |
 | :-- | :-- | :-- | :-- | :-- |
 | What it is | Diagnosis console: deterministic incidents with supporting *and* contradicting evidence | Metrics pipeline and dashboards | Kubernetes services that detect, classify and remediate GPU node faults | Interactive NVIDIA GPU and process viewer in the terminal |
+| Puts a crash's exit code, K8s events and GPU faults on one timeline | Yes, with a deterministic root cause and a postmortem export | You correlate by hand across panels | Classifies node faults, not workload crashes | No |
 | Correlates GPU faults with pod crashes, Pending pods and stale telemetry | Yes, out of the box (6 rules) | You build the panels and alert rules; correlation is manual | Classifies node faults for remediation | No — one machine's devices and processes |
 | Changes your infrastructure | **Never** (read-only transport, read-only RBAC) | No | Yes, by design: cordon, drain, GPU reset or reboot (remediation modules are opt-in) | Can signal/kill processes (has a `--readonly` mode) |
 | Missing telemetry | Reported as a blind spot, never as healthy | Panels go empty | — | — |
@@ -192,10 +200,11 @@ Run one GPU Lens per cluster (or GPU host), then on any of them add `-peer name=
 ### A typical session
 1. Open **Go Live → Check Everything**: is every source healthy? Fix anything red using its hint.
 2. **Command Center** (or **Fleet** across clusters): verdict, hottest GPU, open incidents.
-3. **Incidents**: read the evidence (supporting *and* contradicting) before acting.
-4. **Capacity / Workloads**: who holds the GPUs, who is Pending and why.
-5. **Rules & Thresholds**: tune a limit for your fleet and watch the verdicts change (audited).
-6. **Export JSON** to attach a snapshot to a ticket.
+3. **Crash Timelines**: a GPU workload died — read the one timeline instead of three tools, and export the postmortem.
+4. **Incidents**: read the evidence (supporting *and* contradicting) before acting.
+5. **Capacity / Workloads**: who holds the GPUs, who is Pending and why — with the idle-burn estimate.
+6. **Rules & Thresholds**: tune a limit for your fleet and watch the verdicts change (audited).
+7. **Export JSON** to attach a snapshot to a ticket.
 
 Both views have a white theme by default; the **Dark mode** button (bottom-left) switches and the browser remembers your choice. All flags and variables: [`docs/LIVE.md`](docs/LIVE.md).
 
@@ -243,6 +252,7 @@ See [`RULES.md`](RULES.md) for full rule specifications, thresholds, and suppres
 ```text
 gpu-lens/
 ├── cmd/gpulens/main.go                  # Go backend entrypoint (flags, env, config validation, graceful shutdown)
+├── cmd/licensegen/main.go               # Mints development licence keypairs and keys (offline)
 ├── internal/
 │   ├── domain/models.go                 # Normalized domain models (ClusterSnapshot, GPUDevice, Incident, CapacityReport)
 │   ├── config/                          # Typed configuration, DCGM metric mappings, validation & token redaction + tests
@@ -250,6 +260,9 @@ gpu-lens/
 │   ├── capacity/                        # GPU capacity & low-utilization GPU-hour calculator + tests
 │   ├── source/                          # Sources: fixtures, Kubernetes, Prometheus, DCGM exporter, nvidia-smi, amd-smi, host vitals + tests
 │   ├── live/                            # Go Live engine: collection, per-GPU merge, rules, incident lifecycle, preflight, durable state + tests
+│   │                                    #   plus timeline.go (crash correlator), cost.go (rate card), postmortem.go, digest.go
+│   ├── timelinestore/                   # Crash-timeline event buffer: append-only UTC day segments, dedup, TTL prune + tests
+│   ├── license/                         # Offline Ed25519 entitlement verification (no network, never fatal) + tests
 │   ├── alert/                           # Slack + signed webhook notifier (open / resolve / severity change) + tests
 │   ├── audit/                           # Audit log (memory + JSON-lines file) + tests via the API
 │   ├── fleet/                           # Multi-cluster hub: polls peers' /api/v1/live/summary + tests
@@ -275,6 +288,9 @@ gpu-lens/
 ├── deploy/kubernetes/rbac-readonly.yaml # Minimum read-only Kubernetes RBAC manifest
 ├── docs/LIVE.md                         # Go Live guide, flags, environment variables, honest limits
 ├── docs/AUTH.md · ALERTING.md · FLEET.md # Access control & audit, alerting, multi-cluster
+├── docs/CRASH_TIMELINE.md               # The crash timeline: root-cause ladder, honest timestamps, coverage gaps
+├── docs/LICENSING.md                    # Offline Ed25519 licensing, what is gated and what deliberately is not
+├── docs/FAKE_GPU_DEMO.md                # End-to-end on a CPU-only laptop: kind + run-ai/fake-gpu-operator
 ├── docs/openapi.yaml                    # OpenAPI 3.1 spec for every endpoint
 ├── docs/screenshots/                    # Screenshots and the README GIF, captured from the running application
 ├── .github/                             # CI, CodeQL, Trivy image scan, Scorecard, releases, Dependabot, templates, FUNDING.yml
@@ -353,7 +369,37 @@ Once the server is running on `http://localhost:8080`, press **Open the simulati
 
 ---
 
-## 11. Current limits and what comes next
+## 11. Open core: what is free, what is licensed
+
+GPU Lens is Apache-2.0. Everything that reads your infrastructure, all six diagnostic rules, the capacity
+calculator, the live console, alerting and the **24-hour crash timeline** are free and always will be.
+
+| | Free | Pro | Enterprise |
+| :-- | :--: | :--: | :--: |
+| Six deterministic rules, capacity, live console, alerts | ✓ | ✓ | ✓ |
+| Crash timeline | 24h | up to 90d | up to 90d |
+| GPU rate card and burn estimates | ✓ | ✓ | ✓ |
+| Postmortem export (Markdown / JSON) | — | ✓ | ✓ |
+| Multi-cluster fleet (more than one cluster) | — | ✓ | ✓ |
+| Weekly waste & crash digest | — | ✓ | ✓ |
+| OIDC / SSO hooks | — | — | ✓ |
+
+Licence keys are verified **entirely offline** with an Ed25519 signature against a public key compiled
+into the binary. GPU Lens never contacts a licence server; there is nothing to contact. A missing,
+invalid or expired key runs in Free mode with a plain reason and **never stops startup** — losing your
+console over a billing question mid-incident would be indefensible. An instance over its licensed node
+count is reported, never degraded.
+
+This is a licence, not copy protection: the verification code ships in the source tree you compile.
+Details, including how to issue your own keys for development: [docs/LICENSING.md](docs/LICENSING.md).
+
+> **Upgrading from v0.2.0?** The multi-cluster Fleet view now needs a licence. Configured peers beyond
+> the licensed cluster count are no longer polled; they stay visible and say why. Single-instance use is
+> unaffected.
+
+---
+
+## 12. Current limits and what comes next
 
 GPU Lens is honest about what it cannot do yet. The plan for each item is in [ROADMAP.md](ROADMAP.md).
 
@@ -361,7 +407,10 @@ GPU Lens is honest about what it cannot do yet. The plan for each item is in [RO
 - **Fleet view, not a merged fleet.** The Fleet tab aggregates the health of several GPU Lens instances; it does not merge their GPUs into one rule evaluation, and alerts stay per instance.
 - **Single-node state.** Durable state is a local file and the audit log is a JSON-lines file. There is no shared store for running several replicas (HA) yet.
 - **No MIG packing or DRA topology solver.** Capacity math models whole `nvidia.com/gpu` devices, not Multi-Instance GPU slice geometry or `ResourceClaim` graphs.
-- **No host `dmesg` or InfiniBand scraper.** Faults that never reach DCGM or Kubernetes events are only visible indirectly (stale telemetry, pod failures).
+- **No host `dmesg` or InfiniBand scraper.** Faults that never reach DCGM or Kubernetes events are only visible indirectly (stale telemetry, pod failures). The crash timeline's *application or CUDA error* verdict is a residual for the same reason: `pods/log` is deliberately outside the read-only RBAC, so an application fault is reached by elimination and never positively confirmed.
+- **Collection is poll-based, and the crash timeline says so.** Kubernetes is polled at a 15-second floor and DCGM at 5 seconds, so a fault found by a scrape shows its uncertainty (`≈-90s (±5s)`) rather than a precision the pipeline cannot deliver. Watch streams would improve this and need no RBAC change — `watch` is already granted — and are the next step.
+- **Kubernetes deletes warning events about an hour after they fire.** A crash correlated after that cannot recover them; the timeline reports the gap rather than looking clean.
+- **A hang is not a crash.** A multi-node NCCL stall never exits, so a `finishedAt`-anchored timeline cannot see it. Rule `GPU-UTIL-003` (low utilization *with* VRAM residency as contradicting evidence) is the closest signal today.
 - **No automated remediation, by design.** GPU Lens never cordons, drains, resets or kills. For automated quarantine and break-fix, see [NVIDIA NVSentinel](https://docs.nvidia.com/nvsentinel/getting-started/overview/).
 - **Python runtime parity.** The Python runtime reads Prometheus with one instant query (no history backfill, no scrape-target audit).
 

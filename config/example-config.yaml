@@ -123,3 +123,61 @@ metric_mappings:
 #     url: ""                             # GPULENS_KUBERNETES_URL / --kubernetes-url
 #     token_file: ""                      # GPULENS_KUBERNETES_TOKEN_FILE
 #     ca_file: ""                         # GPULENS_KUBERNETES_CA_FILE
+
+# ---------------------------------------------------------------------------------------------------------
+# GPU hourly rate card — the basis of every cost figure GPU Lens shows.
+#
+# Three honesty rules are enforced in code, not just documented here:
+#   * A GPU model with no rate below produces an *unknown* cost, never a zero. The console counts and
+#     names those GPUs so a low figure is never mistaken for low spend.
+#   * These are estimates against this card, never billed amounts.
+#   * On reserved or owned hardware an idle GPU has no marginal cost — the money was spent at purchase.
+#     The console keeps that caveat next to the figure rather than in a tooltip.
+#
+# The defaults below are rounded public on-demand list prices, as a starting point only. Replace them
+# with your own negotiated or amortized numbers; matching is case-insensitive and by substring, so the
+# "H100" entry matches "NVIDIA H100 80GB HBM3".
+# ---------------------------------------------------------------------------------------------------------
+# pricing:
+#   enabled: true                         # set false to remove every dollar figure from the console
+#   currency: USD                         # a display label only; no conversion is performed
+#   default_hourly_rate: 0                # 0 means "unknown" for unmatched models, which is the honest default
+#   gpu_hourly_rates:
+#     H200: 4.50
+#     H100: 3.50
+#     A100: 2.00
+#     L40S: 1.40
+#     A10: 0.90
+#     L4: 0.70
+#     T4: 0.35
+#     V100: 0.80
+#     MI300X: 3.20
+#     MI250X: 2.20
+#     MI210: 1.30
+
+# ---------------------------------------------------------------------------------------------------------
+# GPU Crash Timeline — the rolling buffer of container, Kubernetes and GPU events.
+# See docs/CRASH_TIMELINE.md.
+# ---------------------------------------------------------------------------------------------------------
+# timeline:
+#   enabled: true                         # GPULENS_TIMELINE_ENABLED / --no-crash-timeline
+#   store_dir: ""                         # GPULENS_TIMELINE_DIR / --timeline-dir
+#                                         #   Empty (the default) keeps the timeline in memory only: it is
+#                                         #   lost on restart, and the console says so. Set a path to keep it.
+#                                         #   Events are append-only JSON-lines segments, one file per UTC day;
+#                                         #   expiry unlinks whole files rather than rewriting anything.
+#   retention_hours: 24                   # GPULENS_TIMELINE_RETENTION_HOURS / --timeline-retention-hours
+#                                         #   24 without a licence. A licence raises the ceiling to its
+#                                         #   retention_days, up to 2160 (90 days).
+#   dedup_window_seconds: 120             # GPULENS_TIMELINE_DEDUP_SECONDS
+#                                         #   A standing condition is re-reported by every scrape; one row
+#                                         #   per window is enough to reconstruct the timeline without flooding it.
+#   max_timelines: 500                    # most crash timelines one API response may return
+
+# ---------------------------------------------------------------------------------------------------------
+# Licence. Verified entirely offline with an embedded Ed25519 public key: GPU Lens never contacts a
+# licence server. A missing, invalid or expired key runs in Free mode and never stops startup.
+# See docs/LICENSING.md.
+# ---------------------------------------------------------------------------------------------------------
+# license_key: ""                         # GPULENS_LICENSE_KEY / --license-key
+# license_key_file: ""                    # --license-key-file  (for a Kubernetes Secret mount)

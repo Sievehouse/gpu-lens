@@ -280,6 +280,9 @@ func (e *Engine) integrateLocked(tickStart time.Time) {
 	tickTime := now.Truncate(time.Second)
 	outs := e.pending
 	e.pending = nil
+	// Crash-timeline facts are harvested from the same collection results the rest of the tick uses, so
+	// the timeline can never disagree with what the console shows.
+	e.ingestTimelineLocked(outs, tickTime)
 
 	// 1. Kubernetes inventory first: node names decide how telemetry labels are interpreted.
 	for _, out := range outs {
@@ -929,6 +932,8 @@ func (e *Engine) assembleAndEvaluateLocked(now time.Time) {
 		e.prependBackfillHistoryLocked()
 	}
 	e.diffActivityLocked(now, incidents)
+	// Rebuilt last: the correlator reads the pods and GPUs this cycle just produced.
+	e.rebuildTimelinesLocked(now)
 }
 
 func firstSampleTime(ds *deviceState) time.Time {

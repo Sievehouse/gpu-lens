@@ -4,5 +4,9 @@ __pycache__/
 bin/
 gpulens.db
 gpulens-state.json
+gpulens-timeline/
+
 *.log
 .DS_Store
+
+__pycache__/

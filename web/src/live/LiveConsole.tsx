@@ -10,9 +10,12 @@ import {
   ConnDraft, buildConfigPatch, draftFromConfig, renderActivity, renderConnections, renderSources, renderThresholds, renderWorkloads,
 } from './views_b';
 import { renderAlerting, renderFleet, renderPersistence, viewerBanner } from './views_c';
+import { renderTimelines } from './TimelineView';
+import { BurnStrip, PlanBadge, renderLicensePanel } from './finops';
 
 const TABS: [string, string][] = [
   ['command', 'Command Center'],
+  ['timelines', 'Crash Timelines'],
   ['fleet', 'Fleet'],
   ['preflight', 'Check Everything'],
   ['gpus', 'GPUs'],
@@ -25,6 +28,7 @@ const TABS: [string, string][] = [
   ['thresholds', 'Thresholds'],
   ['activity', 'Activity'],
   ['rules', 'Rules'],
+  ['license', 'Licence'],
 ];
 
 function initialTab(): string {
@@ -63,6 +67,17 @@ export function LiveConsole(props: { onExit: () => void }) {
   useEffect(() => {
     store.enter();
     return () => store.leave();
+  }, []);
+
+  // The crash feed is fetched separately from the 2-second state poll: it changes rarely and the state
+  // payload is already large. Same pattern the Fleet tab uses.
+  store.timeline.focus = tab === 'timelines';
+  useEffect(() => {
+    void store.refreshTimelines(tab === 'timelines' || tab === 'license');
+  }, [tab]);
+  useEffect(() => {
+    const id = window.setInterval(() => void store.refreshTimelines(false), 10000);
+    return () => window.clearInterval(id);
   }, []);
 
   const s = live.state;
@@ -106,7 +121,14 @@ export function LiveConsole(props: { onExit: () => void }) {
   const ov = s.overview;
   const canOperate = s.status.can_operate !== false;
   const fleetOn = !!(live.fleet && live.fleet.enabled);
-  const tabs = TABS.filter(([k]) => k !== 'fleet' || fleetOn || tab === 'fleet');
+  const hasWorkloads = (s.pods && s.pods.length > 0) || (store.timeline.list ? store.timeline.list.total > 0 : false);
+  const tabs = TABS.filter(([k]) => {
+    if (k === 'fleet') return fleetOn || tab === 'fleet';
+    // A standalone GPU host (README path C/D) has no pods, so a crash feed can never populate there.
+    // Promoting an always-empty hero tab would be worse than not showing it.
+    if (k === 'timelines') return hasWorkloads || tab === 'timelines';
+    return true;
+  });
   const incidents: Incident[] = (ov && ov.active_incidents) || [];
   const running = s.status.state === 'running';
   const stale = running && live.lastFetchAt > 0 && Date.now() - live.lastFetchAt > Math.max(8000, s.status.interval_seconds * 4000);
@@ -146,7 +168,16 @@ export function LiveConsole(props: { onExit: () => void }) {
 
   let body: any = null;
   switch (tab) {
-    case 'command': body = renderCommandCenter(live, s, setTab, props.onExit); break;
+    case 'command':
+      body = (
+        <div>
+          <BurnStrip burn={store.timeline.burn} />
+          {renderCommandCenter(live, s, setTab, props.onExit)}
+        </div>
+      );
+      break;
+    case 'timelines': body = renderTimelines({ onOpenSimulation: props.onExit }); break;
+    case 'license': body = renderLicensePanel(); break;
     case 'fleet': body = renderFleet(live); break;
     case 'preflight': body = renderPreflight(live, s, () => store.recheck()); break;
     case 'gpus': body = renderGPUs(live, s, gpuFilters, setGpuFilters, openGpu, setOpenGpu); break;
@@ -168,7 +199,12 @@ export function LiveConsole(props: { onExit: () => void }) {
       );
       break;
     case 'capacity':
-      body = ov && ov.capacity_summary && s.gpus.length ? renderCapacityTab(ov.capacity_summary) : (
+      body = ov && ov.capacity_summary && s.gpus.length ? (
+        <div>
+          <BurnStrip burn={store.timeline.burn} />
+          {renderCapacityTab(ov.capacity_summary)}
+        </div>
+      ) : (
         <div className="panel"><Empty title="Capacity needs GPU telemetry">Capacity math runs as soon as a source reports GPUs.</Empty></div>
       );
       break;
@@ -199,6 +235,7 @@ export function LiveConsole(props: { onExit: () => void }) {
     if (k === 'gpus') return s.gpus.length;
     if (k === 'activity') return live.activity.length;
     if (k === 'fleet') return live.fleet ? live.fleet.totals.members : null;
+    if (k === 'timelines') return store.timeline.list ? store.timeline.list.total : null;
     return null;
   };
 
@@ -211,6 +248,23 @@ export function LiveConsole(props: { onExit: () => void }) {
           {s.status.last_tick_duration_ms ? ` · last cycle ${num(s.status.last_tick_duration_ms, 0)} ms` : ''}
         </span>
         <div style={{ flex: '1' }} />
+        <PlanBadge lic={store.timeline.license} onOpen={() => setTab('license')} />
+        {fleetOn && live.fleet && live.fleet.members.length > 1 && (
+          <select
+            className="input lv-cluster"
+            title="Jump to another GPU Lens instance in this fleet"
+            onChange={(e: any) => {
+              const m = (live.fleet ? live.fleet.members : []).find((x) => x.name === e.target.value);
+              if (m && m.kind === 'peer' && m.url && m.url.indexOf('http') === 0) window.open(m.url, '_blank', 'noopener');
+            }}
+          >
+            {(live.fleet ? live.fleet.members : []).map((m) => (
+              <option key={m.name} value={m.name} selected={m.kind === 'local'}>
+                {m.name}{m.kind === 'local' ? ' (this instance)' : ''}{m.license_limited ? ' · Pro' : ''}
+              </option>
+            ))}
+          </select>
+        )}
         {s.status.auth_enabled && (
           <span className="lv-note" title="Signed in with HTTP basic authentication">signed in as <b className="mono">{s.status.user}</b> ({s.status.role})</span>
         )}

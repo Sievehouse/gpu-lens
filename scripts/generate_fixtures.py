@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 Deterministic Offline Fixture Generator for GPU Lens.
-Generates 6 realistic, reproducible cluster scenarios in fixtures/*.json with zero randomness.
+Generates 7 realistic, reproducible cluster scenarios in fixtures/*.json with zero randomness.
 """
 import json
 import os
@@ -775,6 +775,269 @@ def scenario_6_stale_and_unmapped_telemetry():
         "events": [],
     }
 
+# =====================================================================================================
+# Scenario 7: GPU Crash Timeline
+#
+# The demo scenario for the Crash Timeline view. It carries a `timeline_events` stream so the correlator
+# has real, timestamped facts to work on, rather than a snapshot it has to guess a history from.
+#
+# The sequence is the one a GPU cluster engineer actually has to piece together by hand today:
+#
+#   -4m12s  GPU starts throttling (thermal)
+#   -2m30s  PCIe replay counter jumps
+#   -1m30s  XID 79 — the GPU falls off the bus
+#   -1m28s  DCGM health goes FAIL
+#    0s     the training container exits 1 with a CUDA/NCCL error
+#   +11s    kubelet BackOff
+#   +42s    the node goes NotReady
+#
+# A second, contrasting crash in the same window exits 137 / OOMKilled with completely healthy GPUs, so
+# the root-cause ladder can be seen choosing between hardware and application causes.
+#
+# GPU-layer events are deliberately marked poll_bounded with a 5s uncertainty, which is the real DCGM
+# scrape floor: the UI then renders them as "≈-90s (±5s)" rather than claiming a precision the pipeline
+# cannot deliver.
+# =====================================================================================================
+
+
+def _tev(ev_id, source, severity, occurred, code, summary, observed=None, precision="exact",
+         uncertainty=0.0, node="", namespace="", pod="", container="", gpu_uuid="", details=None):
+    return {
+        "id": ev_id,
+        "source": source,
+        "severity": severity,
+        "occurred_at": iso(occurred),
+        "observed_at": iso(observed or occurred),
+        "precision": precision,
+        "uncertainty_seconds": uncertainty,
+        "node": node,
+        "namespace": namespace,
+        "pod": pod,
+        "container": container,
+        "gpu_uuid": gpu_uuid,
+        "code": code,
+        "summary": summary,
+        "details": details or {},
+    }
+
+
+def scenario_7_crash_timeline():
+    crash = BASE_TIME - timedelta(minutes=6)
+    started = crash - timedelta(hours=2, minutes=14)
+    node = "gpu-node-07"
+    ns = "ml-training"
+    pod = "llama-sft-worker-3"
+    container = "trainer"
+    uuid0 = "GPU-h100-n07-0"
+    uuid1 = "GPU-h100-n07-1"
+
+    oom_crash = BASE_TIME - timedelta(minutes=23)
+    oom_started = oom_crash - timedelta(minutes=37)
+    oom_ns = "ml-research"
+    oom_pod = "feature-store-build-0"
+
+    gpus = []
+    s0 = make_samples(
+        12, 5, 71.0, 44.0, 70000, 11920, 84.0, 88.0, 648.0,
+        xid_at_idx={10: 79, 11: 79}, pcie_replay=137, row_remap=0, ecc_dbe=0,
+        nvlink_crc=0, health_status=20,
+    )
+    gpus.append(build_gpu(uuid0, 0, node, "NVIDIA H100 80GB HBM3", "00000000:10:00.0",
+                          ns, pod, container, "mapped", s0))
+    s1 = make_samples(12, 5, 69.0, 41.0, 70000, 11920, 63.0, 67.0, 571.0,
+                      ecc_dbe=0, nvlink_crc=0, health_status=0)
+    gpus.append(build_gpu(uuid1, 1, node, "NVIDIA H100 80GB HBM3", "00000000:11:00.0",
+                          ns, pod, container, "mapped", s1))
+    for i in (2, 3):
+        s = make_samples(12, 5, 8.0, 3.0, 61000, 20920, 44.0, 48.0, 190.0,
+                         ecc_dbe=0, nvlink_crc=0, health_status=0)
+        gpus.append(build_gpu(f"GPU-h100-n07-{i}", i, node, "NVIDIA H100 80GB HBM3",
+                              f"00000000:1{i}:00.0", oom_ns, oom_pod, "builder", "mapped", s))
+
+    events = [
+        # --- the hardware-fault crash -------------------------------------------------------------
+        _tev("tev-s7-01", "container", "info", started, "ContainerStarted",
+             f"Container {container} started on node {node}",
+             node=node, namespace=ns, pod=pod, container=container,
+             details={"started_at": iso(started)}),
+        _tev("tev-s7-02", "gpu", "warning", crash - timedelta(minutes=4, seconds=12),
+             "Throttle:thermal",
+             f"GPU {uuid0[:12]}… on {node} throttled (thermal)",
+             precision="poll_bounded", uncertainty=5.0,
+             node=node, namespace=ns, pod=pod, container=container, gpu_uuid=uuid0,
+             details={"clock_event": "thermal", "delta": "1", "total": "1",
+                      "metric": "DCGM_EXP_CLOCK_EVENTS_TOTAL", "gpu_model": "NVIDIA H100 80GB HBM3"}),
+        _tev("tev-s7-03", "gpu", "warning", crash - timedelta(minutes=2, seconds=30),
+             "PCIe_REPLAY:+95",
+             f"GPU {uuid0[:12]}… on {node} reported 95 new PCIe replays (total 137)",
+             precision="poll_bounded", uncertainty=5.0,
+             node=node, namespace=ns, pod=pod, container=container, gpu_uuid=uuid0,
+             details={"metric": "pcie_replay", "delta": "95", "total": "137", "previous_total": "42",
+                      "gpu_model": "NVIDIA H100 80GB HBM3"}),
+        _tev("tev-s7-04", "gpu", "critical", crash - timedelta(minutes=1, seconds=30), "XID:79",
+             f"GPU {uuid0[:12]}… on {node} raised XID 79 (1 new, 1 total)",
+             precision="poll_bounded", uncertainty=5.0,
+             node=node, namespace=ns, pod=pod, container=container, gpu_uuid=uuid0,
+             details={"xid": "79", "delta": "1", "total": "1",
+                      "metric": "DCGM_EXP_XID_ERRORS_TOTAL", "gpu_model": "NVIDIA H100 80GB HBM3",
+                      "xid_meaning": "GPU has fallen off the bus (hardware, driver or power)"}),
+        _tev("tev-s7-05", "gpu", "critical", crash - timedelta(minutes=1, seconds=28), "Health:FAIL",
+             f"GPU {uuid0[:12]}… on {node} moved to health FAIL",
+             precision="poll_bounded", uncertainty=5.0,
+             node=node, namespace=ns, pod=pod, container=container, gpu_uuid=uuid0,
+             details={"health_status": "20", "previous": "PASS",
+                      "metric": "DCGM_EXP_GPU_HEALTH_STATUS", "gpu_model": "NVIDIA H100 80GB HBM3"}),
+        _tev("tev-s7-06", "container", "critical", crash, "ExitCode:1",
+             f"Container {container} terminated: exit code 1 (Error)",
+             node=node, namespace=ns, pod=pod, container=container,
+             details={"exit_code": "1", "reason": "Error", "restart_count": "2", "state": "last_terminated",
+                      "started_at": iso(started),
+                      "message": "RuntimeError: CUDA error: unknown error / NCCL communicator was aborted on rank 3"}),
+        _tev("tev-s7-07", "kubernetes", "warning", crash + timedelta(seconds=11), "BackOff",
+             f"Back-off restarting failed container {container} in pod {ns}/{pod}",
+             node=node, namespace=ns, pod=pod,
+             details={"involved_object": f"Pod/{pod}", "component": "kubelet", "count": "3", "type": "Warning"}),
+        _tev("tev-s7-08", "kubernetes", "critical", crash + timedelta(seconds=42), "NodeNotReady",
+             f"Node {node} status is now NotReady",
+             node=node,
+             details={"involved_object": f"Node/{node}", "component": "node-controller",
+                      "count": "1", "type": "Warning"}),
+
+        # --- the contrasting OOM crash, on healthy GPUs --------------------------------------------
+        _tev("tev-s7-20", "container", "info", oom_started, "ContainerStarted",
+             f"Container builder started on node {node}",
+             node=node, namespace=oom_ns, pod=oom_pod, container="builder",
+             details={"started_at": iso(oom_started)}),
+        _tev("tev-s7-21", "kubernetes", "critical", oom_crash - timedelta(seconds=2), "OOMKilling",
+             f"Memory cgroup out of memory: killed process in container builder of pod {oom_ns}/{oom_pod}",
+             node=node, namespace=oom_ns, pod=oom_pod,
+             details={"involved_object": f"Pod/{oom_pod}", "component": "kubelet",
+                      "count": "1", "type": "Warning"}),
+        _tev("tev-s7-22", "container", "critical", oom_crash, "OOMKilled",
+             "Container builder terminated: exit code 137 (OOMKilled)",
+             node=node, namespace=oom_ns, pod=oom_pod, container="builder",
+             details={"exit_code": "137", "reason": "OOMKilled", "restart_count": "1",
+                      "state": "last_terminated", "started_at": iso(oom_started),
+                      "message": "Killed"}),
+    ]
+
+    nodes = [{
+        "name": node,
+        "ready": False,
+        "schedulable": True,
+        "gpu_model": "NVIDIA H100 80GB HBM3",
+        "gpu_capacity": 4,
+        "gpu_allocatable": 4,
+        "gpu_allocated": 4,
+        "labels": {"nvidia.com/gpu.product": "NVIDIA-H100-80GB-HBM3"},
+        "taints": [],
+        "conditions": [
+            {"type": "Ready", "status": "False", "reason": "KubeletNotReady",
+             "message": "container runtime is down",
+             "last_transition_time": iso(crash + timedelta(seconds=42))},
+        ],
+    }]
+
+    pods = [
+        {
+            "name": pod, "namespace": ns, "uid": "pod-uid-701",
+            "owner_kind": "PyTorchJob", "owner_name": "llama-sft",
+            "phase": "Running", "node_name": node, "requested_gpus": 2,
+            "assigned_gpu_uuids": [uuid0, uuid1],
+            "created_at": iso(started), "started_at": iso(started),
+            "restart_count": 2,
+            "last_termination": {
+                "exit_code": 1, "reason": "Error",
+                "message": "RuntimeError: CUDA error: unknown error / NCCL communicator was aborted on rank 3",
+                "started_at": iso(started), "finished_at": iso(crash),
+            },
+            "status_detail": "CrashLoopBackOff",
+        },
+        {
+            "name": oom_pod, "namespace": oom_ns, "uid": "pod-uid-702",
+            "owner_kind": "Job", "owner_name": "feature-store-build",
+            "phase": "Running", "node_name": node, "requested_gpus": 2,
+            "assigned_gpu_uuids": ["GPU-h100-n07-2", "GPU-h100-n07-3"],
+            "created_at": iso(oom_started), "started_at": iso(oom_started),
+            "restart_count": 1,
+            "last_termination": {
+                "exit_code": 137, "reason": "OOMKilled", "message": "Killed",
+                "started_at": iso(oom_started), "finished_at": iso(oom_crash),
+            },
+            "status_detail": "CrashLoopBackOff",
+        },
+    ]
+
+    k8s_events = [
+        {
+            "id": "ev-701", "type": "Warning", "reason": "BackOff",
+            "message": f"Back-off restarting failed container {container} in pod {ns}/{pod}",
+            "source_component": "kubelet", "involved_object_kind": "Pod",
+            "involved_object_namespace": ns, "involved_object_name": pod,
+            "node_name": node, "count": 3,
+            "first_timestamp": iso(crash + timedelta(seconds=11)),
+            "last_timestamp": iso(crash + timedelta(seconds=11)),
+        },
+        {
+            "id": "ev-702", "type": "Warning", "reason": "NodeNotReady",
+            "message": f"Node {node} status is now NotReady",
+            "source_component": "node-controller", "involved_object_kind": "Node",
+            "involved_object_namespace": "", "involved_object_name": node,
+            "node_name": node, "count": 1,
+            "first_timestamp": iso(crash + timedelta(seconds=42)),
+            "last_timestamp": iso(crash + timedelta(seconds=42)),
+        },
+        {
+            "id": "ev-703", "type": "Warning", "reason": "OOMKilling",
+            "message": f"Memory cgroup out of memory: killed process in container builder of pod {oom_ns}/{oom_pod}",
+            "source_component": "kubelet", "involved_object_kind": "Pod",
+            "involved_object_namespace": oom_ns, "involved_object_name": oom_pod,
+            "node_name": node, "count": 1,
+            "first_timestamp": iso(oom_crash - timedelta(seconds=2)),
+            "last_timestamp": iso(oom_crash - timedelta(seconds=2)),
+        },
+    ]
+
+    return {
+        "scenario_id": "scenario-7-crash-timeline",
+        "scenario_name": "7. GPU Crash Timeline (XID 79 hardware fault vs. OOMKilled)",
+        "scenario_description": (
+            "Two GPU workloads crashed on the same node within half an hour. One followed a thermal "
+            "throttle, a PCIe replay spike, XID 79 and a DCGM health FAIL — a hardware fault. The other "
+            "exited 137 / OOMKilled while its GPUs stayed completely healthy. The Crash Timeline view "
+            "shows both, side by side, with the deterministic verdict for each and the estimated cost "
+            "of the lost run."
+        ),
+        "cluster_name": "prod-gpu-us-west-2",
+        "data_mode": "simulated_fixture",
+        "collected_at": iso(BASE_TIME),
+        "sources": [
+            {
+                "id": "offline-fixture-source", "name": "Bundled Deterministic Offline Fixtures",
+                "kind": "fixture", "mode": "simulated", "endpoint": "embedded",
+                "available": True, "read_only_verified": True,
+                "last_success_at": iso(BASE_TIME), "staleness_seconds": 0.0, "is_stale": False,
+                "exported_required_count": 11, "exported_optional_count": 8,
+                "notes": "Crash-timeline demo scenario: container, Kubernetes and GPU events in one stream.",
+            }
+        ],
+        "exported_metrics": {
+            "DCGM_FI_DEV_GPU_UTIL": True, "DCGM_FI_DEV_MEM_COPY_UTIL": True,
+            "DCGM_FI_DEV_FB_USED": True, "DCGM_FI_DEV_FB_FREE": True,
+            "DCGM_FI_DEV_GPU_TEMP": True, "DCGM_FI_DEV_MEMORY_TEMP": True,
+            "DCGM_FI_DEV_POWER_USAGE": True, "DCGM_FI_DEV_XID_ERRORS": True,
+            "DCGM_FI_DEV_PCIE_REPLAY_COUNTER": True, "DCGM_FI_DEV_ROW_REMAP_FAILURE": True,
+            "DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS": True,
+            "DCGM_EXP_GPU_HEALTH_STATUS": True, "DCGM_EXP_XID_ERRORS_TOTAL": True,
+            "DCGM_EXP_CLOCK_EVENTS_TOTAL": True,
+        },
+        "nodes": nodes,
+        "gpus": gpus,
+        "pods": pods,
+        "events": k8s_events,
+        "timeline_events": events,
+    }
+
 
 def main():
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures")
@@ -786,6 +1049,7 @@ def main():
         ("scenario_4_low_utilization.json", scenario_4_persistent_low_utilization()),
         ("scenario_5_correlated_failure.json", scenario_5_correlated_workload_failure()),
         ("scenario_6_stale_telemetry.json", scenario_6_stale_and_unmapped_telemetry()),
+        ("scenario_7_crash_timeline.json", scenario_7_crash_timeline()),
     ]
     for fname, data in scenarios:
         path = os.path.join(out_dir, fname)

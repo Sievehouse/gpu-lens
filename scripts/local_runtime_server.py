@@ -1838,8 +1838,39 @@ def make_handler(state: GPULensAppState, live_api=None, extras=None, fleet=None)
             self.end_headers()
             self.wfile.write(raw)
 
+        # Routes added by the crash-timeline release. The Python runtime is a portability harness for the
+        # simulation and the basic live console (ARCHITECTURE.md, ADR-005 amendment); it deliberately does
+        # not reimplement the event store, the correlator, the cost model or Ed25519 verification. Saying
+        # so plainly beats returning an empty list that looks like "no crashes".
+        GO_ONLY_PREFIXES = (
+            "/api/v1/live/timelines",
+            "/api/v1/live/license",
+            "/api/v1/live/burn",
+            "/api/v1/timelines",
+        )
+
+        def _go_only(self, path):
+            for prefix in self.GO_ONLY_PREFIXES:
+                if path == prefix or path.startswith(prefix + "/"):
+                    return True
+            return False
+
+        def _send_go_only(self, path):
+            return self._send_json(404, {
+                "error": (
+                    "This route is served by the Go binary only. The Python runtime is a portability "
+                    "harness for the simulation and the basic live console, and does not implement the "
+                    "crash timeline, the burn report or licensing. Build and run ./cmd/gpulens "
+                    "(see docs/CRASH_TIMELINE.md)."
+                ),
+                "route": path,
+                "runtime": "python",
+            }, private=True)
+
         def _live(self, method, parsed, qs):
             """Serve /api/v1/live/*; never carries the demo's permissive CORS header."""
+            if self._go_only(parsed.path):
+                return self._send_go_only(parsed.path)
             if live_api is None:
                 status, payload = 404, {"error": "live console is not available"}
             else:
@@ -1870,6 +1901,8 @@ def make_handler(state: GPULensAppState, live_api=None, extras=None, fleet=None)
                 self._audit_scenario(state.active_id, scen_param)
             if gpulens_live.is_live_path(parsed.path):
                 return self._live("GET", parsed, qs)
+            if self._go_only(parsed.path):
+                return self._send_go_only(parsed.path)
             if parsed.path == "/metrics":
                 with counts_lock:
                     snapshot = dict(http_counts)

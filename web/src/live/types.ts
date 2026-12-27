@@ -317,6 +317,8 @@ export interface FleetMember {
   last_ok_at: string | null;
   latency_ms: number;
   summary: FleetSummary | null;
+  /** Set when a configured peer is not polled because the licence does not cover it. */
+  license_limited?: boolean;
 }
 
 export interface FleetView {
@@ -325,4 +327,133 @@ export interface FleetView {
   members: FleetMember[];
   totals: { members: number; reachable: number; gpus_total: number; gpus_fresh: number; critical: number; warning: number; info: number; unhealthy: number; sources_connected: number };
   note: string;
+  cluster_cap?: number;
+  license_limited_peers?: string[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Crash timeline, FinOps and licensing
+// ---------------------------------------------------------------------------------------------
+
+export type TimelineSourceKind = 'container' | 'kubernetes' | 'gpu';
+export type TimelinePrecision = 'exact' | 'poll_bounded';
+export type RootCause =
+  | 'gpu_hardware_fault'
+  | 'container_oom_killed'
+  | 'kubernetes_eviction_or_node_failure'
+  | 'application_or_cuda_error'
+  | 'undetermined';
+export type EvidenceStrength = 'strong' | 'moderate' | 'contextual' | 'inconclusive';
+
+export interface TimelineEvent {
+  id: string;
+  source: TimelineSourceKind;
+  severity: 'info' | 'warning' | 'critical';
+  occurred_at: string;
+  observed_at: string;
+  precision: TimelinePrecision;
+  uncertainty_seconds: number;
+  node?: string;
+  namespace?: string;
+  pod?: string;
+  container?: string;
+  gpu_uuid?: string;
+  code: string;
+  summary: string;
+  details?: Record<string, string>;
+}
+
+export interface TimelineSummary {
+  id: string;
+  anchor: 'crash' | 'stall';
+  pod: string;
+  namespace: string;
+  node: string;
+  gpu_count: number;
+  gpu_model: string;
+  crash_time: string;
+  run_seconds: number;
+  exit_code?: number | null;
+  termination_reason?: string;
+  likely_root_cause: RootCause;
+  root_cause_label: string;
+  root_cause_confidence: EvidenceStrength;
+  estimated_wasted_cost_usd?: number | null;
+  event_count: number;
+  has_coverage_gaps: boolean;
+}
+
+export interface CrashTimeline extends TimelineSummary {
+  container?: string;
+  owner_kind?: string;
+  owner_name?: string;
+  gpu_uuids: string[];
+  started_at: string;
+  restart_count: number;
+  root_cause_basis: string;
+  root_cause_rule_ref?: string;
+  cost_basis?: string;
+  coverage_gaps?: string[];
+  events: TimelineEvent[];
+  data_mode: string;
+  cluster_name?: string;
+  generated_at: string;
+}
+
+export interface TimelineList {
+  generated_at: string;
+  data_mode: string;
+  retention_hours: number;
+  window_hours: number;
+  total: number;
+  returned: number;
+  stored_events: number;
+  coverage_gaps?: string[];
+  timelines: TimelineSummary[];
+  available_root_causes: string[];
+  namespaces: string[];
+  nodes: string[];
+}
+
+export interface LicenseStatus {
+  tier: 'free' | 'pro' | 'enterprise';
+  org?: string;
+  license_id?: string;
+  valid: boolean;
+  reason: string;
+  source: 'none' | 'env' | 'config' | 'file';
+  issued_at?: string | null;
+  expires_at?: string | null;
+  days_remaining?: number | null;
+  expired: boolean;
+  max_nodes: number;
+  max_clusters: number;
+  retention_days: number;
+  features: Record<string, boolean>;
+  feature_labels: Record<string, string>;
+  nodes_observed: number;
+  over_node_limit: boolean;
+  upgrade_hint: string;
+}
+
+export interface BurnReport {
+  enabled: boolean;
+  currency: string;
+  allocated_burn_per_hour: number;
+  idle_burn_per_hour: number;
+  idle_burn_per_month: number;
+  unpriced_gpus: number;
+  unpriced_models?: string[];
+  priced_gpus: number;
+  idle_gpus: number;
+  allocated_gpus: number;
+  crashed_run_waste_usd: number;
+  crashed_runs_counted: number;
+  crashed_runs_unpriced: number;
+  crash_window_hours: number;
+  top_wasting_namespace?: string;
+  top_wasting_namespace_usd: number;
+  rate_card?: Record<string, number>;
+  note: string;
+  caveats?: string[];
 }

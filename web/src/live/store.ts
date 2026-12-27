@@ -1,7 +1,7 @@
 // Polling store for the live console. Lives outside the component tree so that polling survives re-renders;
 // components read `live` and call `requestRender` through the helpers below.
 import { requestRender } from '../jsx-runtime';
-import { ActivityEntry, FleetView, HistoryPoint, LiveState } from './types';
+import { ActivityEntry, BurnReport, CrashTimeline, FleetView, HistoryPoint, LicenseStatus, LiveState, TimelineList } from './types';
 import * as api from './api';
 
 export interface LiveStore {
@@ -222,4 +222,143 @@ export async function testAlerts(): Promise<void> {
     live.busy = '';
     requestRender();
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Crash timeline, licence and burn.
+//
+// Kept out of the main /api/v1/live/state poll on purpose: that payload already carries overview,
+// preflight, every GPU, every pod, every event, history and activity, and it is fetched every couple of
+// seconds. Crash timelines change rarely, so they get their own slower cadence, refreshed faster only
+// while the tab is actually open — the same pattern the Fleet tab already uses.
+// ---------------------------------------------------------------------------------------------
+
+export interface TimelineStore {
+  list: TimelineList | null;
+  selectedID: string;
+  detail: CrashTimeline | null;
+  license: LicenseStatus | null;
+  burn: BurnReport | null;
+  error: string;
+  notice: string;
+  loading: boolean;
+  lastFetchAt: number;
+  focus: boolean; // the Crash Timelines tab is open
+  filters: TimelineFilters;
+}
+
+export interface TimelineFilters {
+  q: string;
+  rootCause: string;
+  namespace: string;
+  node: string;
+  windowHours: number;
+}
+
+export const timeline: TimelineStore = {
+  list: null,
+  selectedID: '',
+  detail: null,
+  license: null,
+  burn: null,
+  error: '',
+  notice: '',
+  loading: false,
+  lastFetchAt: 0,
+  focus: false,
+  filters: { q: '', rootCause: 'all', namespace: 'all', node: 'all', windowHours: 24 },
+};
+
+let timelineInFlight = false;
+
+/** Refreshes the crash feed, the licence and the burn report. */
+export async function refreshTimelines(force = false): Promise<void> {
+  if (timelineInFlight) return;
+  const age = Date.now() - timeline.lastFetchAt;
+  const every = timeline.focus ? 10000 : 60000;
+  if (!force && timeline.lastFetchAt > 0 && age < every) return;
+
+  timelineInFlight = true;
+  timeline.loading = timeline.list === null;
+  try {
+    const f = timeline.filters;
+    const [list, lic, burn] = await Promise.all([
+      api.fetchTimelines({
+        namespace: f.namespace === 'all' ? '' : f.namespace,
+        node: f.node === 'all' ? '' : f.node,
+        root_cause: f.rootCause === 'all' ? '' : f.rootCause,
+        since: `${Math.max(1, Math.round(f.windowHours))}h`,
+        limit: 300,
+      }),
+      api.fetchLicense().catch(() => timeline.license),
+      api.fetchBurn().catch(() => timeline.burn),
+    ]);
+    timeline.list = list;
+    if (lic) timeline.license = lic;
+    if (burn) timeline.burn = burn;
+    timeline.error = '';
+    timeline.lastFetchAt = Date.now();
+
+    // Keep the selection valid: if the selected crash aged out of the window, fall back to the newest.
+    const rows = list.timelines || [];
+    if (timeline.selectedID && !rows.some((r) => r.id === timeline.selectedID)) {
+      timeline.selectedID = '';
+      timeline.detail = null;
+    }
+    if (!timeline.selectedID && rows.length > 0) {
+      await selectTimeline(rows[0].id);
+    } else if (timeline.selectedID) {
+      // Refresh the open detail so its event list keeps up with collection.
+      await loadDetail(timeline.selectedID);
+    }
+  } catch (err: any) {
+    timeline.error = err?.message || 'Could not load crash timelines.';
+  } finally {
+    timeline.loading = false;
+    timelineInFlight = false;
+    requestRender();
+  }
+}
+
+async function loadDetail(id: string): Promise<void> {
+  try {
+    timeline.detail = await api.fetchTimeline(id);
+  } catch (err: any) {
+    // A timeline that aged out between the list and the detail call is not an error worth shouting about.
+    if (err?.status !== 404) timeline.error = err?.message || 'Could not load that crash timeline.';
+    timeline.detail = null;
+  }
+}
+
+/** Selects a crash and loads its full timeline. */
+export async function selectTimeline(id: string): Promise<void> {
+  timeline.selectedID = id;
+  timeline.detail = null;
+  timeline.error = '';
+  requestRender();
+  await loadDetail(id);
+  requestRender();
+}
+
+/** Applies a filter change and reloads. */
+export function setTimelineFilter(patch: Partial<TimelineFilters>): void {
+  timeline.filters = { ...timeline.filters, ...patch };
+  requestRender();
+  void refreshTimelines(true);
+}
+
+/** Downloads a postmortem, surfacing an entitlement refusal as a readable notice. */
+export async function exportPostmortem(id: string, format: 'markdown' | 'json'): Promise<void> {
+  timeline.error = '';
+  timeline.notice = '';
+  requestRender();
+  const err = await api.exportPostmortem(id, format);
+  if (err) timeline.error = err;
+  else timeline.notice = `Postmortem downloaded as ${format === 'json' ? 'JSON' : 'Markdown'}.`;
+  requestRender();
+}
+
+/** True when the licence allows a named feature. */
+export function licensed(feature: string): boolean {
+  return !!(timeline.license && timeline.license.features && timeline.license.features[feature]);
 }

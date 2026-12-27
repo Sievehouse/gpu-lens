@@ -123,6 +123,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/scenarios", s.handleScenarios)
 	s.mux.HandleFunc("/api/v1/scenarios/select", s.handleSelectScenario)
 	s.mux.HandleFunc("/api/v1/audit", s.handleAudit)
+	s.registerSimTimelineRoutes()
 	s.mux.HandleFunc("/metrics", s.handleMetrics)
 	s.mux.HandleFunc("/", s.handleStaticUI)
 }

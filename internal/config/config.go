@@ -35,6 +35,14 @@ type MetricMappingConfig struct {
 	ExporterHealthStatusMetric string `json:"exporter_health_status_metric"`
 	ClockEventsCountMetric     string `json:"clock_events_count_metric"`
 
+	// Cumulative DCGM "expression" counters used by the crash timeline. Unlike DCGM_FI_DEV_XID_ERRORS —
+	// which is a gauge carrying only the *last* XID code, so two different XIDs between scrapes look like
+	// one and a repeat of the same XID looks like nothing — these are monotonic totals, which makes a
+	// transition detectable. Both are optional: dcgm-exporter only publishes them when the matching
+	// expression collector is enabled.
+	XIDErrorsTotalMetric   string `json:"xid_errors_total_metric"`
+	ClockEventsTotalMetric string `json:"clock_events_total_metric"`
+
 	// Configurable label keys (supporting both default and --use-old-namespace conventions)
 	UUIDLabelCandidates      []string `json:"uuid_label_candidates"`
 	GPUIndexLabel            string   `json:"gpu_index_label"`
@@ -108,6 +116,15 @@ type Config struct {
 	Source         SourceConfig        `json:"source"`
 	Thresholds     RuleThresholds      `json:"thresholds"`
 	MetricMappings MetricMappingConfig `json:"metric_mappings"`
+	// Pricing is the GPU hourly rate card behind every cost estimate.
+	Pricing PricingConfig `json:"pricing"`
+	// Timeline configures the crash-timeline event buffer.
+	Timeline TimelineConfig `json:"timeline"`
+	// LicenseKey is an offline-verified GPU Lens licence key. GPULENS_LICENSE_KEY overrides it.
+	// Never sent anywhere: verification is a local Ed25519 signature check.
+	LicenseKey string `json:"license_key,omitempty"`
+	// LicenseKeyFile reads the key from a file instead (for Kubernetes Secret mounts).
+	LicenseKeyFile string `json:"license_key_file,omitempty"`
 	// Live configures the live telemetry console ("Go Live"), which runs next to the fixture demo.
 	Live LiveConfig `json:"live"`
 }
@@ -134,6 +151,8 @@ func DefaultMetricMapping() MetricMappingConfig {
 		PowerViolationMetric:       "DCGM_FI_DEV_POWER_VIOLATION",
 		ExporterHealthStatusMetric: "DCGM_EXP_GPU_HEALTH_STATUS",
 		ClockEventsCountMetric:     "DCGM_EXP_CLOCK_EVENTS_COUNT",
+		XIDErrorsTotalMetric:       "DCGM_EXP_XID_ERRORS_TOTAL",
+		ClockEventsTotalMetric:     "DCGM_EXP_CLOCK_EVENTS_TOTAL",
 		UUIDLabelCandidates:        []string{"UUID", "uuid"},
 		GPUIndexLabel:              "gpu",
 		NodeNameLabelCandidates:    []string{"Hostname", "hostname", "node", "kubernetes_node"},
@@ -187,6 +206,8 @@ func DefaultConfig() Config {
 		},
 		Thresholds:     DefaultRuleThresholds(),
 		MetricMappings: DefaultMetricMapping(),
+		Pricing:        DefaultPricing(),
+		Timeline:       DefaultTimelineConfig(),
 		Live:           DefaultLiveConfig(),
 	}
 }
@@ -256,6 +277,9 @@ func (c Config) RedactedCopy() Config {
 	}
 	if cp.Source.KubernetesBearerToken != "" {
 		cp.Source.KubernetesBearerToken = "[REDACTED]"
+	}
+	if cp.LicenseKey != "" {
+		cp.LicenseKey = "[REDACTED]"
 	}
 	return cp
 }

@@ -17,8 +17,10 @@ import (
 	"github.com/Sievehouse/gpu-lens/internal/alert"
 	"github.com/Sievehouse/gpu-lens/internal/config"
 	"github.com/Sievehouse/gpu-lens/internal/domain"
+	"github.com/Sievehouse/gpu-lens/internal/license"
 	"github.com/Sievehouse/gpu-lens/internal/rules"
 	"github.com/Sievehouse/gpu-lens/internal/source"
+	"github.com/Sievehouse/gpu-lens/internal/timelinestore"
 )
 
 const (
@@ -131,6 +133,15 @@ type Engine struct {
 	exported     map[string]bool
 	sessionNotes []string
 
+	// crash timeline + FinOps + licensing (timeline_engine.go)
+	timeline     *timelinestore.Store
+	faults       *source.FaultTracker
+	timelines    []domain.CrashTimeline
+	burn         BurnReport
+	lic          license.Status
+	lastK8sOKAt  time.Time
+	lastDCGMOKAt time.Time
+
 	// alerting and durable state (extras.go)
 	alerts            *alert.Notifier
 	statePath         string
@@ -164,6 +175,17 @@ func NewEngine(base config.Config, logger *slog.Logger) *Engine {
 		overrides:  map[string]float64{},
 		hostname:   source.LocalNodeName(),
 		guard:      source.SelfTestReadOnlyGuard(),
+	}
+	e.lic = license.Load(license.DefaultVerifier(), base.LicenseKey, base.LicenseKeyFile, os.Getenv, time.Now().UTC())
+	e.faults = source.NewFaultTracker()
+	if base.Timeline.Enabled {
+		// An empty StoreDir means memory-only, which is what tests and the fixture demo want: no stray
+		// directory is created next to the binary just by constructing an engine.
+		e.timeline = timelinestore.New(timelinestore.Options{
+			Dir:         base.Timeline.StoreDir,
+			Retention:   e.effectiveRetention(),
+			DedupWindow: base.Timeline.DedupWindow(),
+		})
 	}
 	e.rebuildSourcesLocked()
 	e.resetSessionLocked()
@@ -282,6 +304,15 @@ func (e *Engine) resetSessionLocked() {
 	e.merge = mergeFacts{}
 	e.exported = map[string]bool{}
 	e.sessionNotes = nil
+	// Forget GPU fault baselines: counter values carried over from the previous session would be
+	// replayed as a burst of brand-new faults on the first scrape of the new one.
+	if e.faults != nil {
+		e.faults.Reset()
+	}
+	e.timelines = nil
+	e.burn = BurnReport{}
+	e.lastK8sOKAt = time.Time{}
+	e.lastDCGMOKAt = time.Time{}
 }
 
 func (e *Engine) effectiveInterval() time.Duration {
