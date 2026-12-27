@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-# GPU Lens — Open-Source GPU Fleet Reliability and Capacity Intelligence Platform
+# Open-Source GPU Fleet Reliability and Capacity Intelligence Platform
 
 [![CI](https://github.com/Sievehouse/gpu-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/Sievehouse/gpu-lens/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Sievehouse/gpu-lens/actions/workflows/codeql.yml/badge.svg)](https://github.com/Sievehouse/gpu-lens/actions/workflows/codeql.yml)
