@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	gpulens "github.com/Sievehouse/gpu-lens"
 	"github.com/Sievehouse/gpu-lens/internal/alert"
 	"github.com/Sievehouse/gpu-lens/internal/api"
 	"github.com/Sievehouse/gpu-lens/internal/audit"
@@ -33,9 +35,9 @@ func main() {
 
 	flag.StringVar(&cfg.ListenAddr, "listen", cfg.ListenAddr, "HTTP listen address")
 	flag.StringVar(&cfg.Source.Mode, "mode", cfg.Source.Mode, "Startup mode: fixture (simulated demo first) or live (start live collection at boot)")
-	flag.StringVar(&cfg.Source.FixturesDir, "fixtures-dir", cfg.Source.FixturesDir, "Directory containing deterministic JSON fixtures")
+	flag.StringVar(&cfg.Source.FixturesDir, "fixtures-dir", cfg.Source.FixturesDir, "Read the simulation scenarios from this folder instead of the built-in ones")
 	flag.StringVar(&cfg.Source.DefaultScenarioID, "scenario", cfg.Source.DefaultScenarioID, "Default offline scenario ID")
-	flag.StringVar(&cfg.StaticDir, "static-dir", cfg.StaticDir, "Directory containing compiled frontend assets")
+	flag.StringVar(&cfg.StaticDir, "static-dir", cfg.StaticDir, "Serve the web console from this folder instead of the built-in one")
 	flag.StringVar(&cfg.SQLitePath, "state-file", cfg.SQLitePath, "Path to local incident state file")
 
 	// Live console ("Go Live"). Every setting also has a GPULENS_* environment variable, which wins over the flag.
@@ -187,7 +189,19 @@ func main() {
 		os.Exit(1)
 	}
 
-	fixtureSource, err := source.NewFixtureSource(cfg.Source.FixturesDir, cfg.Source.DefaultScenarioID)
+	// The web console and the scenarios are built into the binary. A folder is read only when one is asked for.
+	explicit := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	var fixtureSource *source.FixtureSource
+	if explicit["fixtures-dir"] || os.Getenv("GPULENS_FIXTURES_DIR") != "" {
+		fixtureSource, err = source.NewFixtureSource(cfg.Source.FixturesDir, cfg.Source.DefaultScenarioID)
+	} else {
+		cfg.Source.FixturesDir = "built-in"
+		var builtIn fs.FS
+		if builtIn, err = gpulens.Fixtures(); err == nil {
+			fixtureSource, err = source.NewFixtureSourceFS(builtIn, "built-in", cfg.Source.DefaultScenarioID)
+		}
+	}
 	if err != nil {
 		logger.Error("failed to initialize offline fixture source", "fixtures_dir", cfg.Source.FixturesDir, "error", err)
 		os.Exit(1)
@@ -196,6 +210,14 @@ func main() {
 	engine := rules.NewDefaultEngine()
 	incidentStore := store.NewIncidentStore(cfg.SQLitePath)
 	apiServer := api.NewServer(cfg, fixtureSource, engine, incidentStore, logger)
+	if !explicit["static-dir"] {
+		webUI, err := gpulens.WebUI()
+		if err != nil {
+			logger.Error("cannot load the built-in web console", "error", err)
+			os.Exit(1)
+		}
+		apiServer.SetStaticFS(webUI)
+	}
 
 	auditLog, err := audit.New(auditFile)
 	if err != nil {

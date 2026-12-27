@@ -3,11 +3,19 @@
 All notable changes to GPU Lens are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0]
 
 ### Added
+- One-line install: `install.sh` (Linux, macOS) and `install.ps1` (Windows), with checksum verification.
+- The web console and simulation scenarios are built into the binary, so `gpulens` runs from any folder.
+  `-static-dir` and `-fixtures-dir` still serve from a folder when given.
 - Hydra Maintainer configuration for optional contributor onboarding, issue management,
   PR health scoring, contributor progression, and reviewer assignment.
+
+### Fixed
+- Windows: `amd-smi` is no longer run automatically, because the driver's copy can raise repeated administrator
+  (UAC) prompts. `-amd-smi-path` still enables it.
+- A broken, auto-discovered `amd-smi` no longer raises a critical blind-spot incident on a working NVIDIA machine.
 
 ## [0.1.0] - 2026-11-24
 
