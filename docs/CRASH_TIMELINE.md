@@ -10,14 +10,20 @@ Piecing them together by hand, under time pressure, is the job this view removes
 For every GPU workload that crashed, GPU Lens gathers the container, Kubernetes and GPU events around the
 termination, sorts them chronologically, and gives a deterministic verdict.
 
+The console draws each crash twice: a **swimlane** with one lane per layer (GPU, Container, Kubernetes) on a
+shared time axis with a line at the crash, and an **event table** underneath:
+
 ```
-≈-4.2m (±5s)   gpu          Throttle:thermal    GPU GPU-h100-n07… throttled (thermal)
-≈-2.5m (±5s)   gpu          PCIe_REPLAY:+95     95 new PCIe replays (total 137)
-≈-1.5m (±5s)   gpu          XID:79              GPU raised XID 79
-≈-88s  (±5s)   gpu          Health:FAIL         GPU moved to health FAIL
-0s CRASH       container    ExitCode:1          Container trainer terminated: exit code 1 (Error)
-+11s           kubernetes   BackOff             Back-off restarting failed container trainer
-+42s           kubernetes   NodeNotReady        Node gpu-node-07 status is now NotReady
+When         Clock     Source       What happened
+≈ −4m 12s    17:19:48  GPU          Throttle:thermal    GPU GPU-h100-n07… throttled (thermal)
+≈ −2m 30s    17:21:30  GPU          PCIe_REPLAY:+95     95 new PCIe replays (total 137)
+≈ −1m 30s    17:22:30  GPU          XID:79              GPU raised XID 79
+≈ −1m 28s    17:22:32  GPU          Health:FAIL         GPU moved to health FAIL
+0 · crash    17:24:00  Container    ExitCode:1          Container trainer terminated: exit code 1 (Error)
++11s         17:24:11  Kubernetes   BackOff             Back-off restarting failed container trainer
++42s         17:24:42  Kubernetes   NodeNotReady        Node gpu-node-07 status is now NotReady
+
+Times marked ≈ were found by polling, so they are known only to within GPU ±5 s.
 ```
 
 ## The root-cause ladder
@@ -52,7 +58,7 @@ So every event carries two timestamps and a precision:
 | `uncertainty_seconds` | the width of the window `occurred_at` could fall in |
 
 Container terminations and Kubernetes events are `exact`: the kubelet and the API server report the
-instant itself. GPU faults are `poll_bounded`, and the console renders them as `≈-90s (±5s)`.
+instant itself. GPU faults are `poll_bounded`, and the console renders them as `≈ −1m 30s` with its ±5 s bound (in the cell's tooltip, as a shaded bar on the swimlane and in the footnote under the chart).
 
 This matters for more than display. When a fault's uncertainty window is wider than its lead on the
 crash, GPU Lens **cannot prove** the fault came first, so it downgrades the verdict's evidence strength

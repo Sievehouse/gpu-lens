@@ -1,10 +1,10 @@
-// "Go Live" console — part 2 of the UI. Part 1 (the simulated demo in App.tsx) is not touched by anything here.
+// "Go Live" console. The simulated demo (App.tsx) draws the same shell (shell.tsx); nothing here changes its data.
 import { h, Fragment, useState, useEffect } from '../jsx-runtime';
 import * as store from './store';
 import { live } from './store';
 import { Incident } from '../types';
 import { renderCapacityTab, renderIncidentDetailTab, renderIncidentsTab, renderRulesTab } from '../App';
-import { Badge, download, Empty, num } from './ui';
+import { download, num } from './ui';
 import { GPUFilters, renderCommandCenter, renderGPUs, renderHost, renderPreflight, verdictClass } from './views_a';
 import {
   ConnDraft, buildConfigPatch, draftFromConfig, renderActivity, renderConnections, renderSources, renderThresholds, renderWorkloads,
@@ -12,29 +12,29 @@ import {
 import { renderAlerting, renderFleet, renderPersistence, viewerBanner } from './views_c';
 import { renderTimelines } from './TimelineView';
 import { BurnStrip, PlanBadge, renderLicensePanel } from './finops';
+import { BrandMark, MenuItem, NavGroup, PageHead, SeverityChip, Shell, SubNav } from '../shell';
+import { themeMenuItem } from '../theme';
 
-const TABS: [string, string][] = [
-  ['command', 'Command Center'],
-  ['timelines', 'Crash Timelines'],
-  ['fleet', 'Fleet'],
-  ['preflight', 'Check Everything'],
-  ['gpus', 'GPUs'],
-  ['incidents', 'Incidents'],
-  ['capacity', 'Capacity'],
-  ['workloads', 'Workloads'],
-  ['sources', 'Sources'],
-  ['host', 'Host Vitals'],
+// Every view the console can show. The sidebar groups some of them under one entry: Sources holds the source
+// status, the checks, host vitals and connections; Rules & thresholds holds both. Old ?live_tab= links keep working.
+const VIEWS = ['command', 'timelines', 'fleet', 'preflight', 'gpus', 'incidents', 'capacity', 'workloads', 'sources', 'host', 'connections', 'thresholds', 'activity', 'rules', 'license'];
+
+const SOURCES_VIEWS: [string, string][] = [
+  ['sources', 'Status'],
+  ['preflight', 'Checks'],
+  ['host', 'Host vitals'],
   ['connections', 'Connections'],
+];
+
+const RULES_VIEWS: [string, string][] = [
   ['thresholds', 'Thresholds'],
-  ['activity', 'Activity'],
   ['rules', 'Rules'],
-  ['license', 'Licence'],
 ];
 
 function initialTab(): string {
   try {
     const t = new URLSearchParams(window.location.search).get('live_tab') || '';
-    return TABS.some((x) => x[0] === t) ? t : 'command';
+    return VIEWS.indexOf(t) >= 0 ? t : 'command';
   } catch {
     return 'command';
   }
@@ -91,15 +91,16 @@ export function LiveConsole(props: { onExit: () => void }) {
 
   if (!s) {
     return (
-      <div className="main-container">
-        <div className="panel">
-          <div className="panel-title">{live.error ? 'Cannot reach the GPU Lens backend' : 'Going live…'}</div>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '8px' }}>
+      <div className="boot">
+        <div className="card empty-card">
+          <BrandMark />
+          <h1 className="card-title">{live.error ? 'Cannot reach the GPU Lens backend' : 'Going live…'}</h1>
+          <p className="muted">
             {live.error || 'Starting collection and checking every telemetry source (host, NVIDIA driver, DCGM, Prometheus, Kubernetes).'}
           </p>
-          <div style={{ marginTop: '12px', display: 'flex', gap: '8px' }}>
+          <div className="row-gap">
             <button className="btn" onClick={() => store.refresh()}>Retry</button>
-            <button className="btn" onClick={props.onExit}>Open the simulation →</button>
+            <button className="btn" onClick={props.onExit}>Open demo scenarios</button>
           </div>
         </div>
       </div>
@@ -108,11 +109,12 @@ export function LiveConsole(props: { onExit: () => void }) {
 
   if (!s.status.supported) {
     return (
-      <div className="main-container">
-        <div className="panel">
-          <div className="panel-title">Go Live is switched off</div>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '8px' }}>{s.status.unsupported_reason || 'The live console is disabled in this build.'}</p>
-          <button className="btn" style={{ marginTop: '12px' }} onClick={props.onExit}>Open the simulation →</button>
+      <div className="boot">
+        <div className="card empty-card">
+          <BrandMark />
+          <h1 className="card-title">Go Live is switched off</h1>
+          <p className="muted">{s.status.unsupported_reason || 'The live console is disabled in this build.'}</p>
+          <div className="row-gap"><button className="btn" onClick={props.onExit}>Open demo scenarios</button></div>
         </div>
       </div>
     );
@@ -122,13 +124,8 @@ export function LiveConsole(props: { onExit: () => void }) {
   const canOperate = s.status.can_operate !== false;
   const fleetOn = !!(live.fleet && live.fleet.enabled);
   const hasWorkloads = (s.pods && s.pods.length > 0) || (store.timeline.list ? store.timeline.list.total > 0 : false);
-  const tabs = TABS.filter(([k]) => {
-    if (k === 'fleet') return fleetOn || tab === 'fleet';
-    // A standalone GPU host (README path C/D) has no pods, so a crash feed can never populate there.
-    // Promoting an always-empty hero tab would be worse than not showing it.
-    if (k === 'timelines') return hasWorkloads || tab === 'timelines';
-    return true;
-  });
+  // A standalone GPU host (README path C/D) has no pods, so a crash feed can never populate there. Promoting an
+  // always-empty Crashes entry would be worse than not showing it (see the nav below).
   const incidents: Incident[] = (ov && ov.active_incidents) || [];
   const running = s.status.state === 'running';
   const stale = running && live.lastFetchAt > 0 && Date.now() - live.lastFetchAt > Math.max(8000, s.status.interval_seconds * 4000);
@@ -166,29 +163,103 @@ export function LiveConsole(props: { onExit: () => void }) {
     if (await store.saveThresholds(null, true)) setThDraft({});
   }
 
+  const pf = s.preflight;
+  const counts = (ov && ov.active_incident_counts) || { critical: 0, warning: 0, inconclusive: 0 };
+  const connected = s.sources.filter((x) => x.state === 'connected' || x.state === 'degraded').length;
+  const enabled = s.sources.filter((x) => x.enabled).length;
+  const crashTotal = store.timeline.list ? store.timeline.list.total : 0;
+  const noGpuYet = s.gpus.length === 0 && s.status.tick > 0;
+  const cluster = (ov && ov.cluster_name) || s.status.hostname;
+
+  const nav: NavGroup[] = [
+    {
+      label: 'Monitor',
+      items: [
+        { key: 'command', label: 'Overview' },
+        ...(hasWorkloads || tab === 'timelines'
+          ? [{ key: 'timelines', label: 'Crashes', count: crashTotal || null, tone: (crashTotal > 0 ? 'critical' : '') as any }]
+          : []),
+        { key: 'incidents', label: 'Incidents', count: incidents.length || null, tone: (counts.critical ? 'critical' : counts.warning ? 'warning' : '') as any },
+        { key: 'gpus', label: 'GPUs', count: s.gpus.length || null },
+        ...(fleetOn || tab === 'fleet' ? [{ key: 'fleet', label: 'Fleet', count: live.fleet ? live.fleet.totals.members : null }] : []),
+      ],
+    },
+    {
+      label: 'Plan',
+      items: [
+        { key: 'capacity', label: 'Capacity' },
+        { key: 'workloads', label: 'Workloads', count: s.pods && s.pods.length ? s.pods.length : null },
+      ],
+    },
+    {
+      label: 'Setup',
+      items: [
+        { key: 'sources', label: 'Sources', count: `${connected} of ${enabled}`, tone: (connected < enabled ? 'warning' : '') as any, also: SOURCES_VIEWS.map((x) => x[0]) },
+        { key: 'thresholds', label: 'Rules & thresholds', also: RULES_VIEWS.map((x) => x[0]) },
+        { key: 'activity', label: 'Activity log' },
+        { key: 'license', label: 'Licence' },
+      ],
+    },
+  ];
+
+  let title = '';
+  let sub: any = null;
   let body: any = null;
   switch (tab) {
     case 'command':
+      title = 'Overview';
+      sub = `${cluster} · ${s.gpus.length} GPU${s.gpus.length === 1 ? '' : 's'} · read-only`;
       body = (
-        <div>
-          <BurnStrip burn={store.timeline.burn} />
+        <div className="stack">
+          {crashTotal > 0 ? (
+            <div className="attention">
+              <p>
+                <strong>{crashTotal} GPU workload{crashTotal === 1 ? '' : 's'} crashed in the last {store.timeline.filters.windowHours >= 48 ? `${Math.round(store.timeline.filters.windowHours / 24)} days` : `${store.timeline.filters.windowHours} hours`}.</strong>{' '}
+                Each one has its GPU, container and Kubernetes events lined up on one timeline.
+              </p>
+              <button className="btn btn-primary" onClick={() => setTab('timelines')}>Review crashes</button>
+            </div>
+          ) : null}
+          {!noGpuYet ? (
+            <div className={`health-banner ${verdictClass(pf.verdict)}`}>
+              <div>
+                <div className="health-line">
+                  <span className={`badge ${verdictClass(pf.verdict)}`}>{pf.verdict}</span>
+                  <strong>{pf.verdict_text}</strong>
+                </div>
+                {ov && s.gpus.length > 0 ? <div className="lv-note">{ov.fleet_health_headline}</div> : null}
+              </div>
+            </div>
+          ) : null}
           {renderCommandCenter(live, s, setTab, props.onExit)}
+          {!noGpuYet ? <BurnStrip burn={store.timeline.burn} /> : null}
         </div>
       );
       break;
-    case 'timelines': body = renderTimelines({ onOpenSimulation: props.onExit }); break;
-    case 'license': body = renderLicensePanel(); break;
-    case 'fleet': body = renderFleet(live); break;
-    case 'preflight': body = renderPreflight(live, s, () => store.recheck()); break;
-    case 'gpus': body = renderGPUs(live, s, gpuFilters, setGpuFilters, openGpu, setOpenGpu); break;
+    case 'timelines':
+      title = 'Crashes';
+      sub = 'GPU workloads that exited, with their GPU, container and Kubernetes events on one timeline';
+      body = renderTimelines({ onOpenSimulation: props.onExit });
+      break;
+    case 'license':
+      title = 'Licence';
+      body = renderLicensePanel();
+      break;
+    case 'fleet':
+      title = 'Fleet';
+      sub = 'Every GPU Lens instance this one can see';
+      body = renderFleet(live);
+      break;
+    case 'gpus':
+      title = 'GPUs';
+      body = renderGPUs(live, s, gpuFilters, setGpuFilters, openGpu, setOpenGpu);
+      break;
     case 'incidents':
+      title = 'Incidents';
+      sub = 'What the six deterministic rules found this cycle';
       body = (
         <div>
-          <div className="lv-subnav">
-            {[['queue', `Queue (${incidents.length})`], ['detail', 'Detail']].map(([k, l]) => (
-              <button className={`lv-subtab ${incView === k ? 'active' : ''}`} onClick={() => setIncView(k)}>{l}</button>
-            ))}
-          </div>
+          <SubNav items={[['queue', `Queue (${incidents.length})`], ['detail', 'Detail']]} active={incView} onChange={setIncView} />
           {incView === 'queue'
             ? renderIncidentsTab(filteredIncidents, sev, setSev, cat, setCat, query, setQuery, openIncident)
             : renderIncidentDetailTab(selectedNow, incidents, setSelected)}
@@ -199,20 +270,31 @@ export function LiveConsole(props: { onExit: () => void }) {
       );
       break;
     case 'capacity':
+      title = 'Capacity';
       body = ov && ov.capacity_summary && s.gpus.length ? (
-        <div>
+        <div className="stack">
           <BurnStrip burn={store.timeline.burn} />
           {renderCapacityTab(ov.capacity_summary)}
         </div>
       ) : (
-        <div className="panel"><Empty title="Capacity needs GPU telemetry">Capacity math runs as soon as a source reports GPUs.</Empty></div>
+        <div className="card empty-card"><h2 className="card-title">Capacity needs GPU telemetry</h2><p className="muted">Capacity math runs as soon as a source reports GPUs.</p></div>
       );
       break;
-    case 'workloads': body = renderWorkloads(s); break;
-    case 'sources': body = renderSources(s, () => store.recheck(), live.busy); break;
-    case 'host': body = renderHost(live, s); break;
-    case 'connections':
-      body = conn
+    case 'workloads':
+      title = 'Workloads';
+      body = renderWorkloads(s);
+      break;
+    case 'sources':
+    case 'preflight':
+    case 'host':
+    case 'connections': {
+      title = 'Sources';
+      sub = 'Where GPU Lens reads telemetry from. Every request it makes is read-only.';
+      let inner: any = null;
+      if (tab === 'sources') inner = renderSources(s, () => store.recheck(), live.busy);
+      else if (tab === 'preflight') inner = renderPreflight(live, s, () => store.recheck());
+      else if (tab === 'host') inner = renderHost(live, s);
+      else inner = conn
         ? (
           <div>
             {renderConnections(s, conn, setConn, saveConn, () => setConn(draftFromConfig(s.config)), live.busy)}
@@ -220,38 +302,57 @@ export function LiveConsole(props: { onExit: () => void }) {
             {renderPersistence(s)}
           </div>
         )
-        : <div className="panel">Loading…</div>;
+        : <div className="card card-pad"><p className="muted">Loading…</p></div>;
+      body = (
+        <div>
+          <SubNav items={SOURCES_VIEWS} active={tab} onChange={setTab} />
+          {inner}
+        </div>
+      );
       break;
-    case 'thresholds': body = renderThresholds(s, thDraft, setThDraft, applyThresholds, resetThresholds, live.busy, canOperate); break;
-    case 'activity': body = renderActivity(live, s, actFilter, setActFilter); break;
-    case 'rules': body = renderRulesTab(s.rules || []); break;
-    default: body = null;
+    }
+    case 'thresholds':
+    case 'rules':
+      title = 'Rules & thresholds';
+      sub = 'Six deterministic rules. Change a threshold here; the rules themselves are fixed.';
+      body = (
+        <div>
+          <SubNav items={RULES_VIEWS} active={tab} onChange={setTab} />
+          {tab === 'thresholds'
+            ? renderThresholds(s, thDraft, setThDraft, applyThresholds, resetThresholds, live.busy, canOperate)
+            : renderRulesTab(s.rules || [])}
+        </div>
+      );
+      break;
+    case 'activity':
+      title = 'Activity log';
+      body = renderActivity(live, s, actFilter, setActFilter);
+      break;
+    default:
+      body = null;
   }
 
-  const pf = s.preflight;
-  const counts = (ov && ov.active_incident_counts) || { critical: 0, warning: 0, inconclusive: 0 };
-  const tabCount = (k: string): any => {
-    if (k === 'incidents') return incidents.length;
-    if (k === 'gpus') return s.gpus.length;
-    if (k === 'activity') return live.activity.length;
-    if (k === 'fleet') return live.fleet ? live.fleet.totals.members : null;
-    if (k === 'timelines') return store.timeline.list ? store.timeline.list.total : null;
-    return null;
-  };
+  const runtimeLine = `${s.status.runtime} v${s.status.version} · ${s.status.hostname} · cycle ${s.status.tick} · every ${s.status.interval_seconds}s` +
+    (s.status.last_tick_duration_ms ? ` · last cycle ${num(s.status.last_tick_duration_ms, 0)} ms` : '');
+  const statusKind = !running ? 'is-paused' : stale ? 'is-stalled' : noGpuYet ? 'is-nodata' : 'is-live';
+  const statusText = !running ? 'Paused' : stale ? 'Stalled' : noGpuYet ? 'Live · no GPU data' : `Live · every ${s.status.interval_seconds}s`;
+
+  const menu: MenuItem[] = [
+    running
+      ? { label: 'Pause collection', onClick: () => store.stop(), disabled: live.busy !== '' || !canOperate, title: canOperate ? '' : 'Viewer role: read-only' }
+      : { label: 'Resume collection', onClick: () => store.start(), disabled: live.busy !== '' },
+    { label: 'Export snapshot (JSON)', onClick: () => download(`gpu-lens-live-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, store.exportSnapshot()) },
+    themeMenuItem(),
+    { label: 'Open demo scenarios', onClick: props.onExit },
+  ];
 
   return (
-    <div className="lv-root">
-      <div className="lv-topbar">
-        <div className="lv-live-pill"><span className={`lv-pulse ${running && !stale ? 'on' : ''}`} />{running ? (stale ? 'STALLED' : 'LIVE') : 'PAUSED'}</div>
-        <span className="lv-note mono">
-          {s.status.runtime} v{s.status.version} · {s.status.hostname} · cycle {s.status.tick} · every {s.status.interval_seconds}s
-          {s.status.last_tick_duration_ms ? ` · last cycle ${num(s.status.last_tick_duration_ms, 0)} ms` : ''}
-        </span>
-        <div style={{ flex: '1' }} />
-        <PlanBadge lic={store.timeline.license} onOpen={() => setTab('license')} />
-        {fleetOn && live.fleet && live.fleet.members.length > 1 && (
+    <Shell
+      context={
+        fleetOn && live.fleet && live.fleet.members.length > 1 ? (
           <select
-            className="input lv-cluster"
+            className="input app-select"
+            aria-label="GPU Lens instance"
             title="Jump to another GPU Lens instance in this fleet"
             onChange={(e: any) => {
               const m = (live.fleet ? live.fleet.members : []).find((x) => x.name === e.target.value);
@@ -264,85 +365,72 @@ export function LiveConsole(props: { onExit: () => void }) {
               </option>
             ))}
           </select>
-        )}
-        {s.status.auth_enabled && (
-          <span className="lv-note" title="Signed in with HTTP basic authentication">signed in as <b className="mono">{s.status.user}</b> ({s.status.role})</span>
-        )}
-        {running
-          ? <button className="btn" disabled={live.busy !== '' || !canOperate} title={canOperate ? '' : 'Viewer role: read-only'} onClick={() => store.stop()}>Pause collection</button>
-          : <button className="btn btn-primary" disabled={live.busy !== ''} onClick={() => store.start()}>Resume collection</button>}
-        <button className="btn" disabled={live.busy !== '' || !canOperate} title={canOperate ? '' : 'Viewer role: read-only'} onClick={() => store.recheck()}>{live.busy === 'recheck' ? 'Checking…' : 'Re-check everything'}</button>
-        <button className="btn" onClick={() => download(`gpu-lens-live-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, store.exportSnapshot())}>Export JSON</button>
-        <button className="btn" onClick={props.onExit}>Open the simulation →</button>
-      </div>
-
-      {viewerBanner(s)}
-      {s.status.emulated && (
-        <div className="lv-emulated">
-          <b>EMULATED DATA</b> — the connected DCGM/Kubernetes endpoints are the GPU Lens <span className="mono">Live Lab</span> synthetic emulator, not real
-          hardware. Everything below is computed live, but the GPUs do not exist.
-        </div>
-      )}
-      {live.error && (
-        <div className="lv-alert error">
-          <span><b>Connection problem:</b> {live.error}</span>
-          <button className="btn" onClick={() => store.clearMessages()}>Dismiss</button>
-        </div>
-      )}
-      {live.notice && (
-        <div className="lv-alert ok">
-          <span>{live.notice}</span>
-          <button className="btn" onClick={() => store.clearMessages()}>Dismiss</button>
-        </div>
-      )}
-      {!running && (
-        <div className="lv-alert warn">
-          <span><b>Collection is not running.</b> {s.status.state_reason || 'Press Resume to start collecting again.'}</span>
-          <button className="btn btn-primary" onClick={() => store.start()}>Resume</button>
-        </div>
-      )}
-
-      <header className="top-header">
-        <div className="brand-group">
-          <div className="brand-logo live">GL</div>
-          <div>
-            <div className="brand-title">GPU Lens <span className="lv-live-tag">LIVE</span></div>
-            <div className="brand-subtitle">
-              Cluster: <span className="mono" style={{ color: '#e2e8f0' }}>{(ov && ov.cluster_name) || s.status.hostname}</span> · read-only
+        ) : (
+          <span className="app-cluster" title="Cluster or host this console reads from">{cluster}</span>
+        )
+      }
+      status={
+        <Fragment>
+          <span className={'status-pill ' + statusKind} title={runtimeLine}><span className="status-dot" />{statusText}</span>
+          {s.status.emulated ? <span className="tag tag-lab" title="The connected endpoints are the GPU Lens Live Lab emulator, not real hardware">Synthetic test lab</span> : null}
+        </Fragment>
+      }
+      actions={
+        <Fragment>
+          <SeverityChip critical={counts.critical} warning={counts.warning} inconclusive={counts.inconclusive} onClick={() => setTab('incidents')} />
+          <PlanBadge lic={store.timeline.license} onOpen={() => setTab('license')} />
+          {s.status.auth_enabled ? (
+            <span className="app-user" title="Signed in with HTTP basic authentication">{s.status.user} ({s.status.role})</span>
+          ) : null}
+          <button className="btn" disabled={live.busy !== '' || !canOperate} title={canOperate ? 'Check every source again now' : 'Viewer role: read-only'} onClick={() => store.recheck()}>
+            {live.busy === 'recheck' ? 'Checking…' : 'Re-check'}
+          </button>
+        </Fragment>
+      }
+      menu={menu}
+      nav={nav}
+      active={tab}
+      onNav={setTab}
+      navFooter={<button className="nav-demo" onClick={props.onExit}>Try a demo scenario →</button>}
+      notices={
+        <Fragment>
+          {viewerBanner(s)}
+          {s.status.emulated && (
+            <div className="lv-emulated">
+              <b>Synthetic data.</b> The connected DCGM and Kubernetes endpoints are the GPU Lens <span className="mono">Live Lab</span> emulator, not real
+              hardware. Everything is computed live, but these GPUs do not exist.
             </div>
-          </div>
-        </div>
-        <nav className="nav-tabs lv-tabs">
-          {tabs.map(([k, label]) => (
-            <button className={`nav-tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>
-              {label}
-              {tabCount(k) !== null && <span className="tab-count">{tabCount(k)}</span>}
-            </button>
-          ))}
-        </nav>
-      </header>
-
-      <main className="main-container">
-        <div className={`health-banner ${verdictClass(pf.verdict)}`}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span className={`badge ${verdictClass(pf.verdict)}`}>{pf.verdict}</span>
-              <strong style={{ fontSize: '14.5px' }}>{pf.verdict_text}</strong>
+          )}
+          {live.error && (
+            <div className="lv-alert error">
+              <span><b>Connection problem:</b> {live.error}</span>
+              <button className="btn" onClick={() => store.clearMessages()}>Dismiss</button>
             </div>
-            {ov && s.gpus.length > 0 && (
-              <div className="lv-note" style={{ marginTop: '4px' }}>{ov.fleet_health_headline}</div>
-            )}
-          </div>
-          <div className="mono" style={{ fontSize: '12px' }}>
-            Critical: {counts.critical || 0} · Warning: {counts.warning || 0} · Inconclusive: {counts.inconclusive || 0}
-          </div>
-        </div>
-        {body}
-        <div className="lv-footer lv-note">
+          )}
+          {live.notice && (
+            <div className="lv-alert ok">
+              <span>{live.notice}</span>
+              <button className="btn" onClick={() => store.clearMessages()}>Dismiss</button>
+            </div>
+          )}
+          {!running && (
+            <div className="lv-alert warn">
+              <span><b>Collection is not running.</b> {s.status.state_reason || 'Press Resume to start collecting again.'}</span>
+              <button className="btn btn-primary" onClick={() => store.start()}>Resume</button>
+            </div>
+          )}
+        </Fragment>
+      }
+      footer={
+        <Fragment>
           Read-only by construction: every request GPU Lens makes to your infrastructure is a GET/HEAD or an allow-listed nvidia-smi / amd-smi query.
-          {s.alerts && s.alerts.enabled ? ' Alerts are POSTed only to the destinations configured at startup.' : ''} {ov && <Badge kind="info">{ov.data_mode}</Badge>}
-        </div>
-      </main>
-    </div>
+          {s.alerts && s.alerts.enabled ? ' Alerts are POSTed only to the destinations configured at startup.' : ''}
+          <span className="app-footer-meta">{runtimeLine}{ov ? ` · ${ov.data_mode}` : ''}</span>
+        </Fragment>
+      }
+    >
+      <PageHead title={title} sub={sub} />
+      {body}
+    </Shell>
   );
 }

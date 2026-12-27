@@ -49,7 +49,7 @@ func EstimateCrashCost(t domain.CrashTimeline, p config.PricingConfig) (*float64
 	return &cost, basis
 }
 
-// BurnReport is the live GPU spend picture shown on the Command Center and Capacity views.
+// BurnReport is the live GPU spend picture shown on the Overview and Capacity views.
 type BurnReport struct {
 	Enabled  bool   `json:"enabled"`
 	Currency string `json:"currency"`

@@ -43,7 +43,7 @@ Press nothing: GPU Lens opens on Go Live and immediately checks every source in 
 | :-- | :-- |
 | **Crash Timelines** | Every GPU workload crash with its container exit, Kubernetes events and GPU faults on one chronological timeline, a deterministic root cause, and a redacted postmortem export ([docs/CRASH_TIMELINE.md](docs/CRASH_TIMELINE.md)) |
 | **GPU burn & waste** | Idle GPU burn ($/hr and $/mo) and the estimated cost of crashed runs, against a rate card you configure — clearly labelled estimates, never billed amounts |
-| **Check Everything** preflight | Every layer graded pass / warn / fail with a plain-language reason and a hint on how to fix it: GPU Lens itself, host, local NVIDIA and AMD drivers, DCGM, Prometheus, Kubernetes, and cross-source correlation |
+| **Sources → Checks** preflight | Every layer graded pass / warn / fail with a plain-language reason and a hint on how to fix it: GPU Lens itself, host, local NVIDIA and AMD drivers, DCGM, Prometheus, Kubernetes, and cross-source correlation |
 | **GPU cards** | Utilization, VRAM, temperature, power, fan, P-state, throttle reasons, PCIe link, sparklines, and the processes or pods using each GPU |
 | **Incidents with evidence** | Opened when a rule fires, tracked while it lasts, moved to a resolved log when it clears — never silently dropped |
 | **Alerts** | Slack and/or a signed JSON webhook when an incident opens, changes severity or resolves ([docs/ALERTING.md](docs/ALERTING.md)) |
@@ -70,7 +70,7 @@ Full guide, HTTP API and limits: [`docs/LIVE.md`](docs/LIVE.md).
 
 ## 2. Simulation — seven scenarios, zero setup
 
-Press **Open the simulation** (top right of Go Live) or open `/?view=demo`. Pick a scenario in the banner:
+Press **Try a demo scenario** in the sidebar or open `/?view=demo`. Pick a scenario in the top bar:
 
 | # | Scenario | What it shows |
 | :-- | :-- | :-- |
@@ -130,7 +130,7 @@ irm https://raw.githubusercontent.com/Sievehouse/gpu-lens/main/install.ps1 | iex
 Then run `gpulens -listen 127.0.0.1:8080` and open <http://localhost:8080>. Both scripts verify the download against the release checksums.
 
 ### A. "I just want to look around" (nothing to install)
-Open **<https://gpu-lens.onrender.com>**, press **Open the simulation**, and walk through the six scenarios ([five-minute walkthrough](#10-five-minute-simulation-walkthrough)).
+Open **<https://gpu-lens.onrender.com>**, press **Try a demo scenario**, and walk through the six scenarios ([five-minute walkthrough](#10-five-minute-simulation-walkthrough)).
 
 ### B. "I want to see Go Live working, but I have no GPU"
 You need Python 3.9+ only (the repo ships the compiled UI). Open two terminals in the repo folder:
@@ -150,7 +150,7 @@ Open <http://localhost:8080>. Within seconds you see 8 emulated GPUs and a 12-mi
 2. Start GPU Lens on that machine (same command as terminal 2 above, without the Live Lab), or download a [release binary](https://github.com/Sievehouse/gpu-lens/releases).
 3. Open <http://localhost:8080> — your real GPUs appear on their own. Use `ssh -L 8080:localhost:8080 you@server` to view a remote server from your laptop.
 
-`nvidia-smi` reports utilization, memory, temperature, power, fan, throttling, PCIe and per-process memory. It cannot report hardware-fault counters (Xid, NVLink, PCIe replay), so the GPU details show those as *not exported* and Check Everything suggests adding a DCGM exporter.
+`nvidia-smi` reports utilization, memory, temperature, power, fan, throttling, PCIe and per-process memory. It cannot report hardware-fault counters (Xid, NVLink, PCIe replay), so the GPU details show those as *not exported* and Sources → Checks suggests adding a DCGM exporter.
 
 ### D. "I have AMD GPUs" (experimental)
 Install ROCm (it ships `amd-smi`) and start GPU Lens as in C — it finds `amd-smi` in `PATH` or `/opt/rocm/bin` (or pass `-amd-smi-path`). Utilization, VRAM, temperature (edge, or hotspot on Instinct parts), power, ECC counts, PCIe link and processes are read. AMD support has been verified against a test double built from AMD's documented JSON output, not yet on real hardware — reports are very welcome.
@@ -198,8 +198,8 @@ Or `-alert-webhook-url` with `-alert-webhook-secret-file` for a signed JSON payl
 Run one GPU Lens per cluster (or GPU host), then on any of them add `-peer name=https://gpulens.cluster-b:8080` for each other instance. The **Fleet** tab shows them all; unreachable members are flagged, not hidden. Details: [docs/FLEET.md](docs/FLEET.md).
 
 ### A typical session
-1. Open **Go Live → Check Everything**: is every source healthy? Fix anything red using its hint.
-2. **Command Center** (or **Fleet** across clusters): verdict, hottest GPU, open incidents.
+1. Open **Sources → Checks**: is every source healthy? Fix anything red using its hint.
+2. **Overview** (or **Fleet** across clusters): verdict, hottest GPU, open incidents.
 3. **Crash Timelines**: a GPU workload died — read the one timeline instead of three tools, and export the postmortem.
 4. **Incidents**: read the evidence (supporting *and* contradicting) before acting.
 5. **Capacity / Workloads**: who holds the GPUs, who is Pending and why — with the idle-burn estimate.
@@ -270,7 +270,7 @@ gpu-lens/
 │   └── api/                             # HTTP handlers, basic auth & roles, /metrics, security headers + tests
 ├── web/                                 # Operator console: TypeScript + TSX on a small built-in JSX runtime (no framework)
 │   ├── src/                             # Simulation UI (App.tsx, api.ts, types.ts, jsx-runtime.ts, styles.css)
-│   ├── src/theme.ts                     # White/dark theme toggle (CSS-only; white by default)
+│   ├── src/theme.ts                     # Light/dark theme (CSS-only; light by default; switched from the ⋯ menu)
 │   ├── src/live/                        # Go Live console (LiveConsole, views, store, API client) — isolated from the simulation
 │   ├── scripts/build_offline.js         # Bundler: compiles every module with the TypeScript compiler
 │   └── dist/                            # Compiled frontend served by the backend (committed: Render serves it as-is)
@@ -349,7 +349,7 @@ make release-snapshot                           # build release archives locally
 
 ## 10. Five-Minute Simulation Walkthrough
 
-Once the server is running on `http://localhost:8080`, press **Open the simulation** (top right; or open `/?view=demo`), then use the **Active Scenario** selector in the top banner to walk through all six operational scenarios in five minutes:
+Once the server is running on `http://localhost:8080`, press **Try a demo scenario** (sidebar; or open `/?view=demo`), then use the scenario menu in the top bar to walk through all six operational scenarios in five minutes:
 
 1. **Minute 1 — Baseline Healthy Fleet (`1. Healthy Cluster`)**:
    - Select **1. Healthy Cluster (No Active Incidents)**.
@@ -408,7 +408,7 @@ GPU Lens is honest about what it cannot do yet. The plan for each item is in [RO
 - **Single-node state.** Durable state is a local file and the audit log is a JSON-lines file. There is no shared store for running several replicas (HA) yet.
 - **No MIG packing or DRA topology solver.** Capacity math models whole `nvidia.com/gpu` devices, not Multi-Instance GPU slice geometry or `ResourceClaim` graphs.
 - **No host `dmesg` or InfiniBand scraper.** Faults that never reach DCGM or Kubernetes events are only visible indirectly (stale telemetry, pod failures). The crash timeline's *application or CUDA error* verdict is a residual for the same reason: `pods/log` is deliberately outside the read-only RBAC, so an application fault is reached by elimination and never positively confirmed.
-- **Collection is poll-based, and the crash timeline says so.** Kubernetes is polled at a 15-second floor and DCGM at 5 seconds, so a fault found by a scrape shows its uncertainty (`≈-90s (±5s)`) rather than a precision the pipeline cannot deliver. Watch streams would improve this and need no RBAC change — `watch` is already granted — and are the next step.
+- **Collection is poll-based, and the crash timeline says so.** Kubernetes is polled at a 15-second floor and DCGM at 5 seconds, so a fault found by a scrape shows its uncertainty (`≈ −1m 30s`, ±5 s) rather than a precision the pipeline cannot deliver. Watch streams would improve this and need no RBAC change — `watch` is already granted — and are the next step.
 - **Kubernetes deletes warning events about an hour after they fire.** A crash correlated after that cannot recover them; the timeline reports the gap rather than looking clean.
 - **A hang is not a crash.** A multi-node NCCL stall never exits, so a `finishedAt`-anchored timeline cannot see it. Rule `GPU-UTIL-003` (low utilization *with* VRAM residency as contradicting evidence) is the closest signal today.
 - **No automated remediation, by design.** GPU Lens never cordons, drains, resets or kills. For automated quarantine and break-fix, see [NVIDIA NVSentinel](https://docs.nvidia.com/nvsentinel/getting-started/overview/).
@@ -425,7 +425,7 @@ GPU Lens is free, open source and built on evenings and weekends. If it saved yo
 
 Other ways to help, all free:
 - ⭐ **Star the repository** — it is how other GPU operators find it.
-- 🧪 **Test it on real hardware** and open an issue with a screenshot of the *Check Everything* tab — Go Live has been verified against emulators and test doubles, so real-world reports are gold.
+- 🧪 **Test it on real hardware** and open an issue with a screenshot of the *Sources → Checks* page — Go Live has been verified against emulators and test doubles, so real-world reports are gold.
 - 📣 **Share it** with whoever runs your GPUs.
 - 🛠 **Contribute**: new rules, adapters and docs are welcome via pull request.
 

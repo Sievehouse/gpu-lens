@@ -97,6 +97,9 @@ exports.renderSourcesTab = renderSourcesTab;
 exports.renderRulesTab = renderRulesTab;
 const jsx_runtime_1 = require("./jsx-runtime");
 const SimTimelineView_1 = require("./live/SimTimelineView");
+const shell_1 = require("./shell");
+const mode_1 = require("./mode");
+const theme_1 = require("./theme");
 const api_1 = require("./api");
 function getInitialQueryParam(name, fallback) {
     try {
@@ -172,17 +175,18 @@ function App() {
         setActiveTab('incident_detail');
     }
     if (loading && !overview) {
-        return ((0, jsx_runtime_1.h)("div", { className: "main-container" },
-            (0, jsx_runtime_1.h)("div", { className: "panel" },
-                (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Loading GPU Lens Diagnostics & Telemetry..."),
-                (0, jsx_runtime_1.h)("p", { style: { color: 'var(--text-secondary)', marginTop: '8px' } }, "Evaluating normalized cluster snapshot against deterministic rule registry."))));
+        return ((0, jsx_runtime_1.h)("div", { className: "boot" },
+            (0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+                (0, jsx_runtime_1.h)("h1", { className: "card-title" }, "Loading the demo\u2026"),
+                (0, jsx_runtime_1.h)("p", { className: "muted" }, "Evaluating the recorded cluster snapshot against the deterministic rule registry."))));
     }
     if (errorMsg) {
-        return ((0, jsx_runtime_1.h)("div", { className: "main-container" },
-            (0, jsx_runtime_1.h)("div", { className: "panel", style: { borderColor: 'var(--status-critical)' } },
-                (0, jsx_runtime_1.h)("div", { className: "panel-title", style: { color: '#fca5a5' } }, "Backend Diagnostic API Error"),
-                (0, jsx_runtime_1.h)("p", { style: { marginTop: '8px' }, className: "mono" }, errorMsg),
-                (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", style: { marginTop: '12px' }, onClick: () => loadAllData() }, "Retry Collection"))));
+        return ((0, jsx_runtime_1.h)("div", { className: "boot" },
+            (0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+                (0, jsx_runtime_1.h)("h1", { className: "card-title" }, "Cannot load the demo"),
+                (0, jsx_runtime_1.h)("p", { className: "mono" }, errorMsg),
+                (0, jsx_runtime_1.h)("div", { className: "row-gap" },
+                    (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: () => loadAllData() }, "Retry")))));
     }
     if (!overview) {
         return (0, jsx_runtime_1.h)("div", { className: "main-container" }, "No cluster snapshot available.");
@@ -206,139 +210,135 @@ function App() {
         return true;
     });
     const isSimulated = overview.data_mode === 'simulated_fixture';
-    return ((0, jsx_runtime_1.h)("div", null,
-        (0, jsx_runtime_1.h)("div", { className: "sim-banner" },
-            (0, jsx_runtime_1.h)("div", { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } },
-                (0, jsx_runtime_1.h)("span", { className: "sim-badge" }, isSimulated ? 'SIMULATED OFFLINE FIXTURE DATA' : 'LIVE INFRASTRUCTURE TELEMETRY'),
-                (0, jsx_runtime_1.h)("span", { style: { color: '#cbd5e1' } }, isSimulated
-                    ? 'Deterministic offline demonstration — zero AI APIs, zero GPU hardware required. All findings are produced by explicit rule evaluation.'
-                    : 'Connected to read-only Kubernetes & Prometheus endpoints.')),
-            (0, jsx_runtime_1.h)("div", { className: "scenario-bar" },
-                (0, jsx_runtime_1.h)("label", { style: { color: '#93c5fd', fontWeight: 600, fontSize: '12px' } }, "Active Scenario:"),
-                (0, jsx_runtime_1.h)("select", { className: "scenario-select", value: selectedScenarioId, onChange: handleScenarioChange }, scenarios.map((s) => ((0, jsx_runtime_1.h)("option", { key: s.id, value: s.id, selected: s.id === selectedScenarioId }, s.name)))))),
-        (0, jsx_runtime_1.h)("header", { className: "top-header" },
-            (0, jsx_runtime_1.h)("div", { className: "brand-group" },
-                (0, jsx_runtime_1.h)("div", { className: "brand-logo" }, "GL"),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("div", { className: "brand-title" }, "GPU Lens"),
-                    (0, jsx_runtime_1.h)("div", { className: "brand-subtitle" },
-                        "GPU Fleet Reliability & Capacity Intelligence \u00B7 Cluster:",
-                        ' ',
-                        (0, jsx_runtime_1.h)("span", { className: "mono", style: { color: '#e2e8f0' } }, overview.cluster_name)))),
-            (0, jsx_runtime_1.h)("nav", { className: "nav-tabs" },
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'overview' ? 'active' : ''}`, onClick: () => setActiveTab('overview') }, "Overview"),
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'timelines' ? 'active' : ''}`, onClick: () => setActiveTab('timelines') }, "Crash Timelines"),
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'incidents' ? 'active' : ''}`, onClick: () => setActiveTab('incidents') },
-                    "Incidents ",
-                    (0, jsx_runtime_1.h)("span", { className: "tab-count" }, incidents.length)),
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'incident_detail' ? 'active' : ''}`, onClick: () => setActiveTab('incident_detail') }, "Incident Detail"),
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'capacity' ? 'active' : ''}`, onClick: () => setActiveTab('capacity') }, "Capacity & Utilization"),
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'sources' ? 'active' : ''}`, onClick: () => setActiveTab('sources') },
-                    "Data Sources ",
-                    (0, jsx_runtime_1.h)("span", { className: "tab-count" }, (overview.sources || []).length)),
-                (0, jsx_runtime_1.h)("button", { className: `nav-tab ${activeTab === 'rules' ? 'active' : ''}`, onClick: () => setActiveTab('rules') },
-                    "Rules Registry ",
-                    (0, jsx_runtime_1.h)("span", { className: "tab-count" }, rulesList.length)))),
-        (0, jsx_runtime_1.h)("main", { className: "main-container" },
+    const counts = overview.active_incident_counts || { critical: 0, warning: 0, inconclusive: 0 };
+    const nav = [
+        {
+            label: 'Monitor',
+            items: [
+                { key: 'overview', label: 'Overview' },
+                { key: 'timelines', label: 'Crashes' },
+                { key: 'incidents', label: 'Incidents', count: incidents.length || null, tone: counts.critical ? 'critical' : counts.warning ? 'warning' : '', also: ['incident_detail'] },
+            ],
+        },
+        { label: 'Plan', items: [{ key: 'capacity', label: 'Capacity' }] },
+        {
+            label: 'Setup',
+            items: [
+                { key: 'sources', label: 'Data sources', count: (overview.sources || []).length },
+                { key: 'rules', label: 'Rules', count: rulesList.length },
+            ],
+        },
+    ];
+    const pages = {
+        overview: ['Overview', (0, jsx_runtime_1.h)("span", null,
+                overview.cluster_name,
+                " \u00B7 snapshot ",
+                (0, jsx_runtime_1.h)("span", { className: "mono" }, overview.collected_at),
+                " \u00B7 read-only")],
+        timelines: ['Crashes', 'GPU workloads that exited, with their GPU, container and Kubernetes events on one timeline'],
+        incidents: ['Incidents', 'What the six deterministic rules found in this scenario'],
+        incident_detail: ['Incident detail', null],
+        capacity: ['Capacity & utilization', null],
+        sources: ['Data sources', null],
+        rules: ['Rules', 'Six deterministic rules, evaluated against every snapshot'],
+    };
+    const [pageTitle, pageSub] = pages[activeTab] || pages.overview;
+    return ((0, jsx_runtime_1.h)(shell_1.Shell, { context: (0, jsx_runtime_1.h)("label", { className: "app-scenario" },
+            (0, jsx_runtime_1.h)("span", { className: "sr-only" }, "Demo scenario"),
+            (0, jsx_runtime_1.h)("select", { className: "input app-select", value: selectedScenarioId, onChange: handleScenarioChange, title: "Pick a recorded demo scenario" }, scenarios.map((s) => ((0, jsx_runtime_1.h)("option", { key: s.id, value: s.id, selected: s.id === selectedScenarioId }, s.name))))), status: (0, jsx_runtime_1.h)("span", { className: 'status-pill ' + (isSimulated ? 'is-demo' : 'is-live'), title: isSimulated
+                ? 'Deterministic offline demonstration: zero AI APIs, zero GPU hardware. Every finding comes from explicit rule evaluation.'
+                : 'Connected to read-only Kubernetes and Prometheus endpoints.' },
+            (0, jsx_runtime_1.h)("span", { className: "status-dot" }),
+            isSimulated ? 'Demo data · simulated' : 'Live telemetry'), actions: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+            (0, jsx_runtime_1.h)(shell_1.SeverityChip, { critical: counts.critical || 0, warning: counts.warning || 0, inconclusive: counts.inconclusive || 0, onClick: () => setActiveTab('incidents') }),
+            (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: () => (0, mode_1.setLive)(true), title: "Switch to live telemetry from this machine and your GPU infrastructure" }, "Go live")), menu: [(0, theme_1.themeMenuItem)(), { label: 'Go live', onClick: () => (0, mode_1.setLive)(true) }], nav: nav, active: activeTab, onNav: (k) => setActiveTab(k), navFooter: (0, jsx_runtime_1.h)("button", { className: "nav-demo", onClick: () => (0, mode_1.setLive)(true) }, "Switch to live data \u2192"), footer: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null, "Simulated offline fixture data. Read-only by construction: GPU Lens never writes to your cluster.") },
+        (0, jsx_runtime_1.h)(shell_1.PageHead, { title: pageTitle, sub: pageSub, right: activeTab === 'incident_detail' ? (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => setActiveTab('incidents') }, "Back to incidents") : null }),
+        activeTab === 'overview' ? ((0, jsx_runtime_1.h)("div", { className: "stack" },
             (0, jsx_runtime_1.h)("div", { className: "scenario-context-card" },
                 (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("div", { style: { fontWeight: 700, fontSize: '14px', color: '#f8fafc' } }, overview.scenario_name),
-                    (0, jsx_runtime_1.h)("div", { style: { color: 'var(--text-secondary)', fontSize: '13px', marginTop: '2px' } }, overview.scenario_description)),
-                (0, jsx_runtime_1.h)("div", { style: { textAlign: 'right', minWidth: '210px' } },
-                    (0, jsx_runtime_1.h)("div", { className: "mono", style: { fontSize: '11.5px', color: 'var(--text-secondary)' } },
-                        "Snapshot Time: ",
-                        overview.collected_at),
-                    (0, jsx_runtime_1.h)("div", { style: { marginTop: '4px' } },
-                        (0, jsx_runtime_1.h)("span", { className: "badge healthy" }, "Read-Only Enforced")))),
+                    (0, jsx_runtime_1.h)("div", { className: "scenario-name" }, overview.scenario_name),
+                    (0, jsx_runtime_1.h)("div", { className: "scenario-desc" }, overview.scenario_description))),
             (0, jsx_runtime_1.h)("div", { className: `health-banner ${overview.fleet_health_status}` },
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("div", { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
-                        (0, jsx_runtime_1.h)("span", { className: `badge ${overview.fleet_health_status}` }, overview.fleet_health_status.replace(/_/g, ' ')),
-                        (0, jsx_runtime_1.h)("strong", { style: { fontSize: '14.5px' } }, overview.fleet_health_headline))),
-                (0, jsx_runtime_1.h)("div", { className: "mono", style: { fontSize: '12px' } },
-                    "Critical: ",
-                    overview.active_incident_counts?.critical || 0,
-                    " \u00B7 Warning:",
-                    ' ',
-                    overview.active_incident_counts?.warning || 0,
-                    " \u00B7 Inconclusive:",
-                    ' ',
-                    overview.active_incident_counts?.inconclusive || 0)),
-            activeTab === 'overview' && renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab),
-            activeTab === 'timelines' && (0, SimTimelineView_1.renderSimTimelines)(overview.scenario_id || ''),
-            activeTab === 'incidents' &&
-                renderIncidentsTab(filteredIncidents, severityFilter, setSeverityFilter, categoryFilter, setCategoryFilter, searchQuery, setSearchQuery, openIncidentDetail),
-            activeTab === 'incident_detail' &&
-                renderIncidentDetailTab(selectedIncident, incidents, openIncidentDetail),
-            activeTab === 'capacity' && renderCapacityTab(cap),
-            activeTab === 'sources' && renderSourcesTab(overview, sourcesDetail),
-            activeTab === 'rules' && renderRulesTab(rulesList))));
+                (0, jsx_runtime_1.h)("div", { className: "health-line" },
+                    (0, jsx_runtime_1.h)("span", { className: `badge ${overview.fleet_health_status}` }, overview.fleet_health_status.replace(/_/g, ' ')),
+                    (0, jsx_runtime_1.h)("strong", null, overview.fleet_health_headline))),
+            renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab))) : null,
+        activeTab === 'timelines' && (0, jsx_runtime_1.h)(SimTimelineView_1.SimTimelines, { scenarioID: overview.scenario_id || '' }),
+        activeTab === 'incidents' &&
+            renderIncidentsTab(filteredIncidents, severityFilter, setSeverityFilter, categoryFilter, setCategoryFilter, searchQuery, setSearchQuery, openIncidentDetail),
+        activeTab === 'incident_detail' &&
+            renderIncidentDetailTab(selectedIncident, incidents, openIncidentDetail),
+        activeTab === 'capacity' && renderCapacityTab(cap),
+        activeTab === 'sources' && renderSourcesTab(overview, sourcesDetail),
+        activeTab === 'rules' && renderRulesTab(rulesList)));
 }
 function renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActiveTab) {
     return ((0, jsx_runtime_1.h)("div", null,
         (0, jsx_runtime_1.h)("div", { className: "kpi-grid" },
             (0, jsx_runtime_1.h)("div", { className: "kpi-card" },
-                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Total Reported GPU Capacity"),
+                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "GPUs allocatable"),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-value" },
                     cap.total_allocatable_gpus,
-                    " / ",
-                    cap.total_capacity_gpus,
-                    ' ',
-                    (0, jsx_runtime_1.h)("span", { style: { fontSize: '13px', fontWeight: 500, color: 'var(--text-secondary)' } }, "Allocatable")),
+                    " ",
+                    (0, jsx_runtime_1.h)("span", { className: "kpi-of" },
+                        "of ",
+                        cap.total_capacity_gpus)),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-sub" }, cap.unavailable_hardware_gpus > 0
                     ? `${cap.unavailable_hardware_gpus} GPU(s) de-allocated by device plugin`
                     : '100% of physical GPUs allocatable')),
             (0, jsx_runtime_1.h)("div", { className: "kpi-card" },
-                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Allocated vs Free GPUs"),
+                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "GPUs in use"),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-value" },
                     cap.total_allocated_gpus,
-                    " Allocated \u00B7 ",
-                    cap.total_free_allocatable_gpus,
-                    " Free"),
+                    " ",
+                    (0, jsx_runtime_1.h)("span", { className: "kpi-of" },
+                        "\u00B7 ",
+                        cap.total_free_allocatable_gpus,
+                        " free")),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-sub" },
-                    "Pending GPU Requests: ",
-                    (0, jsx_runtime_1.h)("strong", null,
-                        cap.pending_requested_gpus,
-                        " GPUs"))),
+                    cap.pending_requested_gpus,
+                    " requested by pending pods")),
             (0, jsx_runtime_1.h)("div", { className: "kpi-card" },
-                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Active Diagnostic Findings"),
+                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Open incidents"),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-value" }, incidents.length),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-sub" },
                     overview.active_incident_counts?.critical || 0,
-                    " critical,",
-                    ' ',
+                    " critical \u00B7 ",
                     overview.active_incident_counts?.warning || 0,
-                    " warning,",
+                    " warning \u00B7",
                     ' ',
                     overview.active_incident_counts?.inconclusive || 0,
                     " inconclusive")),
             (0, jsx_runtime_1.h)("div", { className: "kpi-card" },
-                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Cluster Mean GPU Utilization"),
+                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Mean utilization"),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-value" }, cap.cluster_mean_gpu_util_percent !== undefined && cap.cluster_mean_gpu_util_percent !== null
                     ? `${cap.cluster_mean_gpu_util_percent}%`
-                    : 'N/A (Stale)'),
+                    : 'Stale'),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-sub" },
-                    "Mean VRAM Used:",
+                    "VRAM",
                     ' ',
                     cap.cluster_mean_fb_used_percent !== undefined && cap.cluster_mean_fb_used_percent !== null
-                        ? `${cap.cluster_mean_fb_used_percent}%`
-                        : 'N/A')),
+                        ? `${cap.cluster_mean_fb_used_percent}% used`
+                        : 'unknown')),
             (0, jsx_runtime_1.h)("div", { className: "kpi-card" },
-                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Low-Util GPU-Hours (<15%)"),
+                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Low-use GPU-hours (<15%)"),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-value" },
                     cap.observed_low_util_gpu_hours,
-                    " GPU-h"),
+                    " ",
+                    (0, jsx_runtime_1.h)("span", { className: "kpi-of" }, "GPU-h")),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-sub" },
-                    "Out of ",
+                    "of ",
                     cap.total_observed_allocated_gpu_hours,
                     " mapped GPU-h observed")),
             (0, jsx_runtime_1.h)("div", { className: "kpi-card" },
-                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Telemetry & Pod Attribution"),
+                (0, jsx_runtime_1.h)("div", { className: "kpi-label" }, "Telemetry"),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-value" },
                     cap.telemetry_fresh_gpus,
-                    " Fresh / ",
-                    cap.telemetry_stale_gpus,
-                    " Stale"),
+                    " ",
+                    (0, jsx_runtime_1.h)("span", { className: "kpi-of" },
+                        "fresh \u00B7 ",
+                        cap.telemetry_stale_gpus,
+                        " stale")),
                 (0, jsx_runtime_1.h)("div", { className: "kpi-sub" }, cap.unmapped_allocated_gpus > 0
                     ? `${cap.unmapped_allocated_gpus} allocated GPU(s) missing pod labels`
                     : 'All allocated GPUs mapped to pods'))),
@@ -350,10 +350,10 @@ function renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActi
             (0, jsx_runtime_1.h)("div", { className: "panel" },
                 (0, jsx_runtime_1.h)("div", { className: "panel-header" },
                     (0, jsx_runtime_1.h)("div", { className: "panel-title" },
-                        "Active Diagnostic Incidents (",
+                        "Open incidents (",
                         incidents.length,
                         ")"),
-                    (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => setActiveTab('incidents') }, "View All / Filter")),
+                    (0, jsx_runtime_1.h)("button", { className: "link-btn", onClick: () => setActiveTab('incidents') }, "View all")),
                 incidents.length === 0 ? ((0, jsx_runtime_1.h)("div", { className: "empty-state" },
                     (0, jsx_runtime_1.h)("strong", null, "Zero Active Incidents"),
                     (0, jsx_runtime_1.h)("p", { style: { marginTop: '4px' } }, "All 6 diagnostic rules evaluated against fresh cluster telemetry with zero threshold violations."))) : ((0, jsx_runtime_1.h)("table", { className: "data-table" },
@@ -369,7 +369,7 @@ function renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActi
                             (0, jsx_runtime_1.h)("span", { className: `badge ${inc.severity}` }, inc.severity),
                             inc.eval_status === 'inconclusive' && ((0, jsx_runtime_1.h)("div", { style: { marginTop: '4px' } },
                                 (0, jsx_runtime_1.h)("span", { className: "badge inconclusive" }, "inconclusive")))),
-                        (0, jsx_runtime_1.h)("td", { className: "mono" }, inc.rule_id),
+                        (0, jsx_runtime_1.h)("td", { className: "mono nowrap" }, inc.rule_id),
                         (0, jsx_runtime_1.h)("td", null,
                             (0, jsx_runtime_1.h)("div", { style: { fontWeight: 700, color: '#f8fafc' } }, inc.title),
                             (0, jsx_runtime_1.h)("div", { style: { color: 'var(--text-secondary)', fontSize: '12px', marginTop: '2px' } }, inc.summary)),
@@ -383,8 +383,8 @@ function renderOverviewTab(overview, cap, incidents, openIncidentDetail, setActi
             (0, jsx_runtime_1.h)("div", null,
                 (0, jsx_runtime_1.h)("div", { className: "panel" },
                     (0, jsx_runtime_1.h)("div", { className: "panel-header" },
-                        (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Node GPU Capacity & Health Summary"),
-                        (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => setActiveTab('capacity') }, "Capacity Report")),
+                        (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Nodes"),
+                        (0, jsx_runtime_1.h)("button", { className: "link-btn", onClick: () => setActiveTab('capacity') }, "Capacity report")),
                     (0, jsx_runtime_1.h)("table", { className: "data-table" },
                         (0, jsx_runtime_1.h)("thead", null,
                             (0, jsx_runtime_1.h)("tr", null,
@@ -485,7 +485,7 @@ function renderIncidentsTab(incidents, severityFilter, setSeverityFilter, catego
                     (0, jsx_runtime_1.h)("span", { className: `badge ${inc.severity}` }, inc.severity),
                     (0, jsx_runtime_1.h)("div", { style: { marginTop: '4px' } },
                         (0, jsx_runtime_1.h)("span", { className: `badge ${inc.eval_status}` }, inc.eval_status))),
-                (0, jsx_runtime_1.h)("td", { className: "mono" },
+                (0, jsx_runtime_1.h)("td", { className: "mono nowrap" },
                     (0, jsx_runtime_1.h)("div", null, inc.rule_id),
                     (0, jsx_runtime_1.h)("div", { style: { fontSize: '11px', color: 'var(--text-secondary)' } }, inc.category)),
                 (0, jsx_runtime_1.h)("td", null,
@@ -1623,41 +1623,362 @@ async function exportPostmortem(id, format) {
 }
 
   };
+  __modules["live/crashview"] = function(module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.rootCauseKind = rootCauseKind;
+exports.money = money;
+exports.isCrashEvent = isCrashEvent;
+exports.CrashCard = CrashCard;
+exports.Swimlane = Swimlane;
+exports.CrashDetail = CrashDetail;
+// Crash timeline building blocks shared by the live console (TimelineView) and the simulation (SimTimelineView).
+//
+// Two conventions are load-bearing here:
+//
+//  1. Every list row and every expandable event carries a stable `key`. The JSX runtime keys component hook
+//     state by position in the tree unless a key is present (see childPathSegment in jsx-runtime), so without
+//     one an expanded detail row would jump to a different event the moment a filter changes.
+//
+//  2. Times are drawn with the precision the pipeline really has (ADR-007). An event found by a scrape is marked
+//     "≈" in the table, gets a shaded error bar on the swimlane, and the footnote under the chart states the
+//     bound per source ("GPU ±5 s, Kubernetes ±15 s"). The bound is said once per crash, not on every row, but
+//     it is never dropped: each "≈" cell also carries it in its tooltip.
+const jsx_runtime_1 = require("../jsx-runtime");
+const ui_1 = require("./ui");
+/** Maps a root cause to one of the existing status tokens, so both themes keep working. */
+function rootCauseKind(rc) {
+    switch (rc) {
+        case 'gpu_hardware_fault':
+            return 'critical';
+        case 'container_oom_killed':
+            return 'warning';
+        case 'kubernetes_eviction_or_node_failure':
+            return 'blindspot';
+        default:
+            return 'info';
+    }
+}
+function money(v, currency = 'USD') {
+    if (v === null || v === undefined)
+        return '—';
+    return (currency === 'USD' ? '$' : '') + v.toFixed(2);
+}
+const SOURCE_LABEL = { gpu: 'GPU', container: 'Container', kubernetes: 'Kubernetes' };
+function bounded(ev) {
+    return ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1;
+}
+function offsetSeconds(ev, crashISO) {
+    return (Date.parse(ev.occurred_at) - Date.parse(crashISO)) / 1000;
+}
+/** "−4m 12s", "+11s", "−1h 05m". */
+function fmtOffset(sec) {
+    const mag = Math.abs(sec);
+    const sign = sec > 0 ? '+' : '−';
+    if (mag < 1)
+        return '0';
+    if (mag < 60)
+        return `${sign}${Math.round(mag)}s`;
+    if (mag < 3600) {
+        const m = Math.floor(mag / 60);
+        const s = Math.round(mag - m * 60);
+        return s ? `${sign}${m}m ${s}s` : `${sign}${m}m`;
+    }
+    const hh = Math.floor(mag / 3600);
+    const mm = Math.round((mag - hh * 3600) / 60);
+    return `${sign}${hh}h ${String(mm).padStart(2, '0')}m`;
+}
+function isCrashEvent(ev, crashISO) {
+    return ev.source === 'container' && Math.abs(offsetSeconds(ev, crashISO)) < 1;
+}
+function offsetLabel(ev, crashISO) {
+    if (isCrashEvent(ev, crashISO))
+        return '0 · crash';
+    const body = fmtOffset(offsetSeconds(ev, crashISO));
+    return bounded(ev) ? '≈ ' + body : body;
+}
+// ---------------------------------------------------------------------------------------------
+// Crash list
+// ---------------------------------------------------------------------------------------------
+function CrashCard(props) {
+    const t = props.row;
+    return ((0, jsx_runtime_1.h)("button", { className: 'crash-item' + (props.selected ? ' is-selected' : ''), onClick: props.onSelect, "aria-pressed": props.selected ? 'true' : 'false', title: `${t.namespace}/${t.pod} — ${t.root_cause_label}` },
+        (0, jsx_runtime_1.h)("span", { className: "crash-item-top" },
+            (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
+            (0, jsx_runtime_1.h)("span", { className: "crash-item-time" }, (0, ui_1.clock)(t.crash_time))),
+        (0, jsx_runtime_1.h)("span", { className: "crash-item-pod" }, t.pod),
+        (0, jsx_runtime_1.h)("span", { className: "crash-item-foot" },
+            (0, jsx_runtime_1.h)("span", null,
+                t.namespace,
+                t.node ? ' · ' + t.node : ''),
+            (0, jsx_runtime_1.h)("span", { className: "crash-item-cost", title: t.estimated_wasted_cost_usd === null || t.estimated_wasted_cost_usd === undefined ? 'No hourly rate is configured for this GPU model' : 'Estimated cost of the lost run' }, t.estimated_wasted_cost_usd === null || t.estimated_wasted_cost_usd === undefined ? '—' : '≈ ' + money(t.estimated_wasted_cost_usd, props.currency))),
+        t.exit_code !== null && t.exit_code !== undefined || t.anchor === 'stall' || t.has_coverage_gaps ? ((0, jsx_runtime_1.h)("span", { className: "crash-item-chips" },
+            t.exit_code !== null && t.exit_code !== undefined ? (0, jsx_runtime_1.h)("span", { className: "chip chip-exit" },
+                "exit ",
+                t.exit_code) : null,
+            t.anchor === 'stall' ? (0, jsx_runtime_1.h)("span", { className: "chip" }, "stall") : null,
+            t.has_coverage_gaps ? (0, jsx_runtime_1.h)("span", { className: "chip chip-gap", title: "Part of this window was not observed" }, "partial") : null)) : null));
+}
+// ---------------------------------------------------------------------------------------------
+// Swimlane: one lane per layer, one shared time axis, a line at the crash
+// ---------------------------------------------------------------------------------------------
+const LANES = [
+    ['gpu', 'GPU'],
+    ['container', 'Container'],
+    ['kubernetes', 'Kubernetes'],
+];
+const STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400];
+function niceStep(range) {
+    for (const s of STEPS)
+        if (range / s <= 7)
+            return s;
+    return STEPS[STEPS.length - 1];
+}
+function fmtTick(sec) {
+    if (Math.abs(sec) < 0.5)
+        return 'crash';
+    const sign = sec > 0 ? '+' : '−';
+    const mag = Math.abs(sec);
+    if (mag < 60)
+        return `${sign}${mag}s`;
+    if (mag < 3600)
+        return `${sign}${+(mag / 60).toFixed(1)}m`;
+    return `${sign}${+(mag / 3600).toFixed(1)}h`;
+}
+function fmtSpan(sec) {
+    const mag = Math.abs(sec);
+    if (mag < 60)
+        return `${Math.round(mag)} s`;
+    if (mag < 3600)
+        return `${+(mag / 60).toFixed(1)} min`;
+    return `${+(mag / 3600).toFixed(1)} h`;
+}
+const SEV_RANK = { critical: 2, warning: 1, info: 0 };
+/** Labels past this point of the track are drawn to the left of their marker so they stay inside it. */
+const RIGHT_ANCHOR_PCT = 72;
+/** Estimated label width per character, in % of the track, plus a little air. Generous on purpose. */
+const CHAR_PCT = 1.0;
+const LABEL_PAD = 1.5;
+function labelSpan(text, firstPct, lastPct) {
+    const w = text.length * CHAR_PCT;
+    return firstPct > RIGHT_ANCHOR_PCT ? [lastPct - w, lastPct] : [firstPct, firstPct + w];
+}
+/** Merges labels whose estimated spans would overlap, whichever side of their marker they are drawn on. */
+function groupLabels(marks) {
+    const out = [];
+    for (const m of marks) {
+        const g = out.length ? out[out.length - 1] : null;
+        if (g) {
+            const prev = labelSpan(labelText(g), g.firstPct, g.lastPct);
+            const mine = labelSpan(m.ev.code, m.pct, m.pct);
+            if (mine[0] < prev[1] + LABEL_PAD && mine[1] > prev[0] - LABEL_PAD) {
+                if (g.codes.indexOf(m.ev.code) < 0)
+                    g.codes.push(m.ev.code);
+                g.lastPct = m.pct;
+                if ((SEV_RANK[m.ev.severity] || 0) > (SEV_RANK[g.sev] || 0))
+                    g.sev = m.ev.severity;
+                continue;
+            }
+        }
+        out.push({ codes: [m.ev.code], firstPct: m.pct, lastPct: m.pct, sev: m.ev.severity });
+    }
+    return out;
+}
+function labelText(g) {
+    return g.codes.length > 3 ? `${g.codes.slice(0, 2).join(' · ')} +${g.codes.length - 2}` : g.codes.join(' · ');
+}
+function Swimlane(props) {
+    const t = props.t;
+    const evs = t.events || [];
+    if (evs.length === 0)
+        return null;
+    const crashISO = t.crash_time;
+    let lo = -60;
+    let hi = 30;
+    for (const ev of evs) {
+        const o = offsetSeconds(ev, crashISO);
+        const u = bounded(ev) ? ev.uncertainty_seconds : 0;
+        lo = Math.min(lo, o - u);
+        hi = Math.max(hi, o + u);
+    }
+    const step = niceStep(hi - lo);
+    lo = Math.floor(lo / step) * step;
+    hi = Math.ceil(hi / step) * step;
+    if (hi <= 0)
+        hi = step;
+    const span = hi - lo;
+    const pct = (s) => ((s - lo) / span) * 100;
+    const ticks = [];
+    for (let s = lo; s <= hi + 1e-6; s += step)
+        ticks.push(s);
+    if (ticks.indexOf(0) < 0)
+        ticks.push(0);
+    return ((0, jsx_runtime_1.h)("div", { className: "swimlane", role: "img", "aria-label": `Crash timeline chart: ${evs.length} events across GPU, container and Kubernetes, from ${fmtSpan(lo)} before to ${fmtSpan(hi)} after the crash` },
+        (0, jsx_runtime_1.h)("div", { className: "sl-labels", "aria-hidden": "true" },
+            LANES.map(([k, label]) => (0, jsx_runtime_1.h)("div", { className: "sl-lane-label", key: k }, label)),
+            (0, jsx_runtime_1.h)("div", { className: "sl-axis-spacer" })),
+        (0, jsx_runtime_1.h)("div", { className: "sl-track" },
+            LANES.map(([k]) => {
+                const marks = evs
+                    .filter((ev) => ev.source === k)
+                    .map((ev) => {
+                    const off = offsetSeconds(ev, crashISO);
+                    return { ev, off, pct: pct(off), crash: isCrashEvent(ev, crashISO) };
+                })
+                    .sort((a, b) => a.pct - b.pct);
+                const groups = groupLabels(marks);
+                return ((0, jsx_runtime_1.h)("div", { className: "sl-lane", key: k },
+                    marks.map((m) => {
+                        const u = bounded(m.ev) ? m.ev.uncertainty_seconds : 0;
+                        return ((0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, { key: m.ev.id },
+                            u > 0 ? ((0, jsx_runtime_1.h)("span", { className: 'sl-err sev-' + m.ev.severity, style: { left: pct(m.off - u) + '%', width: Math.max(0.6, pct(m.off + u) - pct(m.off - u)) + '%' } })) : null,
+                            (0, jsx_runtime_1.h)("span", { className: 'sl-dot sev-' + m.ev.severity + (m.crash ? ' sl-dot-crash' : ''), style: { left: m.pct + '%' }, title: `${m.ev.code} · ${(0, ui_1.clock)(m.ev.occurred_at)}${u > 0 ? ` (±${Math.round(u)} s)` : ''} · ${m.ev.summary}` })));
+                    }),
+                    groups.map((g, i) => {
+                        const right = g.firstPct > RIGHT_ANCHOR_PCT;
+                        const style = right ? { right: Math.max(0, 100 - g.lastPct) + '%' } : { left: g.firstPct + '%' };
+                        return ((0, jsx_runtime_1.h)("span", { key: 'lbl' + i, className: 'sl-label sev-' + g.sev + (right ? ' sl-label-right' : ''), style: style }, labelText(g)));
+                    })));
+            }),
+            (0, jsx_runtime_1.h)("div", { className: "sl-axis" }, ticks.map((s, i) => {
+                const first = i === 0;
+                const last = s === hi;
+                const cls = 'sl-tick' + (s === 0 ? ' sl-tick-crash' : '') + (first ? ' sl-tick-first' : last ? ' sl-tick-last' : '');
+                return (0, jsx_runtime_1.h)("span", { key: 't' + s, className: cls, style: first ? { left: '0%' } : last ? { right: '0%' } : { left: pct(s) + '%' } }, fmtTick(s));
+            })),
+            (0, jsx_runtime_1.h)("span", { className: "sl-crashline", style: { left: pct(0) + '%' }, "aria-hidden": "true" }))));
+}
+/** "Times marked ≈ were found by polling: GPU ±5 s, Kubernetes ±15 s." */
+function precisionNote(evs) {
+    const worst = {};
+    for (const ev of evs) {
+        if (!bounded(ev))
+            continue;
+        worst[ev.source] = Math.max(worst[ev.source] || 0, ev.uncertainty_seconds);
+    }
+    const parts = LANES.filter(([k]) => worst[k]).map(([k, label]) => `${label} ±${Math.round(worst[k])} s`);
+    if (parts.length === 0)
+        return 'Every time here came straight from its source, so none is approximate.';
+    return `Times marked ≈ were found by polling, so they are known only to within ${parts.join(', ')}. The shaded bars on the chart show that range.`;
+}
+// ---------------------------------------------------------------------------------------------
+// Event table
+// ---------------------------------------------------------------------------------------------
+function EventRow(props) {
+    const [open, setOpen] = (0, jsx_runtime_1.useState)(false);
+    const ev = props.ev;
+    const crash = isCrashEvent(ev, props.crashISO);
+    const details = ev.details || {};
+    const keys = Object.keys(details).sort();
+    const u = bounded(ev) ? Math.round(ev.uncertainty_seconds) : 0;
+    return ((0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+        (0, jsx_runtime_1.h)("tr", { className: 'ev-row' + (crash ? ' ev-crash' : '') },
+            (0, jsx_runtime_1.h)("td", { className: "ev-when", title: u ? `Found by a scrape: known only to within ±${u} s` : 'Exact time reported by the source' }, offsetLabel(ev, props.crashISO)),
+            (0, jsx_runtime_1.h)("td", { className: "ev-clock", title: `occurred ${ev.occurred_at} · observed ${ev.observed_at}` }, (0, ui_1.clock)(ev.occurred_at)),
+            (0, jsx_runtime_1.h)("td", null,
+                (0, jsx_runtime_1.h)("span", { className: 'src-chip src-' + ev.source + (ev.severity === 'critical' ? ' is-critical' : '') }, SOURCE_LABEL[ev.source] || ev.source)),
+            (0, jsx_runtime_1.h)("td", { className: "ev-what" },
+                (0, jsx_runtime_1.h)("code", { className: 'ev-code sev-' + ev.severity }, ev.code),
+                (0, jsx_runtime_1.h)("span", null, ev.summary)),
+            (0, jsx_runtime_1.h)("td", { className: "ev-more" }, keys.length > 0 ? ((0, jsx_runtime_1.h)("button", { className: "link-btn", "aria-expanded": open ? 'true' : 'false', onClick: () => setOpen(!open) }, open ? 'Hide' : 'Details')) : null)),
+        open ? ((0, jsx_runtime_1.h)("tr", { className: "ev-detail" },
+            (0, jsx_runtime_1.h)("td", { colSpan: 5 },
+                (0, jsx_runtime_1.h)("table", { className: "tl-detail-table" },
+                    (0, jsx_runtime_1.h)("tbody", null,
+                        keys.map((k) => ((0, jsx_runtime_1.h)("tr", { key: k },
+                            (0, jsx_runtime_1.h)("th", null, k),
+                            (0, jsx_runtime_1.h)("td", null, details[k])))),
+                        (0, jsx_runtime_1.h)("tr", { key: "__observed" },
+                            (0, jsx_runtime_1.h)("th", null, "observed_at"),
+                            (0, jsx_runtime_1.h)("td", null, ev.observed_at)),
+                        (0, jsx_runtime_1.h)("tr", { key: "__precision" },
+                            (0, jsx_runtime_1.h)("th", null, "precision"),
+                            (0, jsx_runtime_1.h)("td", null,
+                                ev.precision,
+                                u ? ` (±${u} s)` : ''))))))) : null));
+}
+// ---------------------------------------------------------------------------------------------
+// Detail pane
+// ---------------------------------------------------------------------------------------------
+function CrashDetail(props) {
+    const t = props.t;
+    const evs = t.events || [];
+    const kind = rootCauseKind(t.likely_root_cause);
+    const gpus = t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'GPU not attributed';
+    return ((0, jsx_runtime_1.h)("section", { className: "crash-detail" },
+        (0, jsx_runtime_1.h)("div", { className: "crash-head" },
+            (0, jsx_runtime_1.h)("div", { className: "crash-head-text" },
+                (0, jsx_runtime_1.h)("h2", { className: "crash-title" },
+                    (0, jsx_runtime_1.h)("span", { className: "muted" },
+                        t.namespace,
+                        "/"),
+                    t.pod,
+                    t.container ? (0, jsx_runtime_1.h)("span", { className: "muted" },
+                        " \u00B7 ",
+                        t.container) : null),
+                (0, jsx_runtime_1.h)("p", { className: "crash-sub" },
+                    t.owner_kind ? `${t.owner_kind} ${t.owner_name} · ` : '',
+                    t.node || 'node unknown',
+                    " \u00B7 ",
+                    gpus,
+                    t.gpu_uuids && t.gpu_uuids.length ? ` (${t.gpu_uuids.join(', ')})` : '',
+                    t.restart_count > 0 ? ` · ${t.restart_count} restart${t.restart_count === 1 ? '' : 's'}` : '')),
+            props.actions ? (0, jsx_runtime_1.h)("div", { className: "crash-actions" }, props.actions) : null),
+        (0, jsx_runtime_1.h)("div", { className: 'verdict verdict-' + kind },
+            (0, jsx_runtime_1.h)("div", { className: "verdict-line" },
+                (0, jsx_runtime_1.h)("span", { className: "verdict-label" }, t.root_cause_label),
+                (0, jsx_runtime_1.h)("span", { className: "verdict-strength", title: "Evidence strength, not a probability (see ADR-002)" },
+                    "Evidence: ",
+                    t.root_cause_confidence),
+                t.root_cause_rule_ref ? (0, jsx_runtime_1.h)("code", { className: "verdict-rule" }, t.root_cause_rule_ref) : null),
+            (0, jsx_runtime_1.h)("p", { className: "verdict-basis" }, t.root_cause_basis)),
+        (0, jsx_runtime_1.h)("div", { className: "facts" },
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Started"),
+                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(t.started_at))),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Crashed"),
+                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(t.crash_time))),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Ran for"),
+                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.duration)(t.run_seconds))),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Exit"),
+                (0, jsx_runtime_1.h)("strong", null,
+                    t.exit_code === null || t.exit_code === undefined ? '—' : t.exit_code,
+                    t.termination_reason ? ` (${t.termination_reason})` : '')),
+            (0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)("span", null, "Lost run, est."),
+                (0, jsx_runtime_1.h)("strong", { title: t.cost_basis || 'No hourly rate is configured for this GPU model' }, t.estimated_wasted_cost_usd === null || t.estimated_wasted_cost_usd === undefined ? 'unknown' : '≈ ' + money(t.estimated_wasted_cost_usd, props.currency)))),
+        t.coverage_gaps && t.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("details", { className: "note note-gap" },
+            (0, jsx_runtime_1.h)("summary", null,
+                "This timeline may be incomplete: ",
+                t.coverage_gaps.length,
+                " gap",
+                t.coverage_gaps.length === 1 ? '' : 's',
+                " in the telemetry"),
+            (0, jsx_runtime_1.h)("ul", null, t.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'gap' + i }, g))))) : null,
+        evs.length > 0 ? ((0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+            (0, jsx_runtime_1.h)("div", { className: "crash-section" },
+                (0, jsx_runtime_1.h)("h3", null, "Timeline"),
+                (0, jsx_runtime_1.h)(Swimlane, { t: t }),
+                (0, jsx_runtime_1.h)("p", { className: "crash-footnote" }, precisionNote(evs))),
+            (0, jsx_runtime_1.h)("div", { className: "table-scroll" },
+                (0, jsx_runtime_1.h)("table", { className: "ev-table" },
+                    (0, jsx_runtime_1.h)("thead", null,
+                        (0, jsx_runtime_1.h)("tr", null,
+                            (0, jsx_runtime_1.h)("th", { scope: "col", style: { width: '15%' } }, "When"),
+                            (0, jsx_runtime_1.h)("th", { scope: "col", style: { width: '12%' } }, "Clock"),
+                            (0, jsx_runtime_1.h)("th", { scope: "col", style: { width: '14%' } }, "Source"),
+                            (0, jsx_runtime_1.h)("th", { scope: "col" }, "What happened"),
+                            (0, jsx_runtime_1.h)("th", { scope: "col", style: { width: '9%' } },
+                                (0, jsx_runtime_1.h)("span", { className: "sr-only" }, "Details")))),
+                    (0, jsx_runtime_1.h)("tbody", null, evs.map((ev) => (0, jsx_runtime_1.h)(EventRow, { key: ev.id, ev: ev, crashISO: t.crash_time }))))))) : ((0, jsx_runtime_1.h)("p", { className: "muted crash-section" }, "No correlated events were recorded in this window."))));
+}
+
+  };
   __modules["live/finops"] = function(module, exports, require) {
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BurnStrip = BurnStrip;
 exports.PlanBadge = PlanBadge;
@@ -1669,14 +1990,14 @@ exports.renderLicensePanel = renderLicensePanel;
 //   - A GPU with no configured rate is counted and named, never costed as zero.
 //   - Reserved or owned hardware has no marginal cost when idle; the strip says so.
 const jsx_runtime_1 = require("../jsx-runtime");
-const store = __importStar(require("./store"));
+const store = require("./store");
 const store_1 = require("./store");
 function money(v, currency = 'USD') {
     if (v === null || v === undefined)
         return '—';
     return (currency === 'USD' ? '$' : '') + v.toFixed(2);
 }
-/** The GPU burn & waste KPI strip, shown on Command Center and Capacity. */
+/** The GPU burn & waste KPI strip, shown on Overview and Capacity. */
 function BurnStrip(props) {
     const [openCard, setOpenCard] = (0, jsx_runtime_1.useState)(false);
     const b = props.burn;
@@ -1809,44 +2130,11 @@ function renderLicensePanel() {
   };
   __modules["live/LiveConsole"] = function(module, exports, require) {
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LiveConsole = LiveConsole;
-// "Go Live" console — part 2 of the UI. Part 1 (the simulated demo in App.tsx) is not touched by anything here.
+// "Go Live" console. The simulated demo (App.tsx) draws the same shell (shell.tsx); nothing here changes its data.
 const jsx_runtime_1 = require("../jsx-runtime");
-const store = __importStar(require("./store"));
+const store = require("./store");
 const store_1 = require("./store");
 const App_1 = require("../App");
 const ui_1 = require("./ui");
@@ -1855,27 +2143,25 @@ const views_b_1 = require("./views_b");
 const views_c_1 = require("./views_c");
 const TimelineView_1 = require("./TimelineView");
 const finops_1 = require("./finops");
-const TABS = [
-    ['command', 'Command Center'],
-    ['timelines', 'Crash Timelines'],
-    ['fleet', 'Fleet'],
-    ['preflight', 'Check Everything'],
-    ['gpus', 'GPUs'],
-    ['incidents', 'Incidents'],
-    ['capacity', 'Capacity'],
-    ['workloads', 'Workloads'],
-    ['sources', 'Sources'],
-    ['host', 'Host Vitals'],
+const shell_1 = require("../shell");
+const theme_1 = require("../theme");
+// Every view the console can show. The sidebar groups some of them under one entry: Sources holds the source
+// status, the checks, host vitals and connections; Rules & thresholds holds both. Old ?live_tab= links keep working.
+const VIEWS = ['command', 'timelines', 'fleet', 'preflight', 'gpus', 'incidents', 'capacity', 'workloads', 'sources', 'host', 'connections', 'thresholds', 'activity', 'rules', 'license'];
+const SOURCES_VIEWS = [
+    ['sources', 'Status'],
+    ['preflight', 'Checks'],
+    ['host', 'Host vitals'],
     ['connections', 'Connections'],
+];
+const RULES_VIEWS = [
     ['thresholds', 'Thresholds'],
-    ['activity', 'Activity'],
     ['rules', 'Rules'],
-    ['license', 'Licence'],
 ];
 function initialTab() {
     try {
         const t = new URLSearchParams(window.location.search).get('live_tab') || '';
-        return TABS.some((x) => x[0] === t) ? t : 'command';
+        return VIEWS.indexOf(t) >= 0 ? t : 'command';
     }
     catch {
         return 'command';
@@ -1927,34 +2213,30 @@ function LiveConsole(props) {
             setConn((0, views_b_1.draftFromConfig)(s.config));
     }, [cfgKey]);
     if (!s) {
-        return ((0, jsx_runtime_1.h)("div", { className: "main-container" },
-            (0, jsx_runtime_1.h)("div", { className: "panel" },
-                (0, jsx_runtime_1.h)("div", { className: "panel-title" }, store_1.live.error ? 'Cannot reach the GPU Lens backend' : 'Going live…'),
-                (0, jsx_runtime_1.h)("p", { style: { color: 'var(--text-secondary)', marginTop: '8px' } }, store_1.live.error || 'Starting collection and checking every telemetry source (host, NVIDIA driver, DCGM, Prometheus, Kubernetes).'),
-                (0, jsx_runtime_1.h)("div", { style: { marginTop: '12px', display: 'flex', gap: '8px' } },
+        return ((0, jsx_runtime_1.h)("div", { className: "boot" },
+            (0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+                (0, jsx_runtime_1.h)(shell_1.BrandMark, null),
+                (0, jsx_runtime_1.h)("h1", { className: "card-title" }, store_1.live.error ? 'Cannot reach the GPU Lens backend' : 'Going live…'),
+                (0, jsx_runtime_1.h)("p", { className: "muted" }, store_1.live.error || 'Starting collection and checking every telemetry source (host, NVIDIA driver, DCGM, Prometheus, Kubernetes).'),
+                (0, jsx_runtime_1.h)("div", { className: "row-gap" },
                     (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => store.refresh() }, "Retry"),
-                    (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onExit }, "Open the simulation \u2192")))));
+                    (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onExit }, "Open demo scenarios")))));
     }
     if (!s.status.supported) {
-        return ((0, jsx_runtime_1.h)("div", { className: "main-container" },
-            (0, jsx_runtime_1.h)("div", { className: "panel" },
-                (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Go Live is switched off"),
-                (0, jsx_runtime_1.h)("p", { style: { color: 'var(--text-secondary)', marginTop: '8px' } }, s.status.unsupported_reason || 'The live console is disabled in this build.'),
-                (0, jsx_runtime_1.h)("button", { className: "btn", style: { marginTop: '12px' }, onClick: props.onExit }, "Open the simulation \u2192"))));
+        return ((0, jsx_runtime_1.h)("div", { className: "boot" },
+            (0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+                (0, jsx_runtime_1.h)(shell_1.BrandMark, null),
+                (0, jsx_runtime_1.h)("h1", { className: "card-title" }, "Go Live is switched off"),
+                (0, jsx_runtime_1.h)("p", { className: "muted" }, s.status.unsupported_reason || 'The live console is disabled in this build.'),
+                (0, jsx_runtime_1.h)("div", { className: "row-gap" },
+                    (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onExit }, "Open demo scenarios")))));
     }
     const ov = s.overview;
     const canOperate = s.status.can_operate !== false;
     const fleetOn = !!(store_1.live.fleet && store_1.live.fleet.enabled);
     const hasWorkloads = (s.pods && s.pods.length > 0) || (store.timeline.list ? store.timeline.list.total > 0 : false);
-    const tabs = TABS.filter(([k]) => {
-        if (k === 'fleet')
-            return fleetOn || tab === 'fleet';
-        // A standalone GPU host (README path C/D) has no pods, so a crash feed can never populate there.
-        // Promoting an always-empty hero tab would be worse than not showing it.
-        if (k === 'timelines')
-            return hasWorkloads || tab === 'timelines';
-        return true;
-    });
+    // A standalone GPU host (README path C/D) has no pods, so a crash feed can never populate there. Promoting an
+    // always-empty Crashes entry would be worse than not showing it (see the nav below).
     const incidents = (ov && ov.active_incidents) || [];
     const running = s.status.state === 'running';
     const stale = running && store_1.live.lastFetchAt > 0 && Date.now() - store_1.live.lastFetchAt > Math.max(8000, s.status.interval_seconds * 4000);
@@ -1998,31 +2280,95 @@ function LiveConsole(props) {
         if (await store.saveThresholds(null, true))
             setThDraft({});
     }
+    const pf = s.preflight;
+    const counts = (ov && ov.active_incident_counts) || { critical: 0, warning: 0, inconclusive: 0 };
+    const connected = s.sources.filter((x) => x.state === 'connected' || x.state === 'degraded').length;
+    const enabled = s.sources.filter((x) => x.enabled).length;
+    const crashTotal = store.timeline.list ? store.timeline.list.total : 0;
+    const noGpuYet = s.gpus.length === 0 && s.status.tick > 0;
+    const cluster = (ov && ov.cluster_name) || s.status.hostname;
+    const nav = [
+        {
+            label: 'Monitor',
+            items: [
+                { key: 'command', label: 'Overview' },
+                ...(hasWorkloads || tab === 'timelines'
+                    ? [{ key: 'timelines', label: 'Crashes', count: crashTotal || null, tone: (crashTotal > 0 ? 'critical' : '') }]
+                    : []),
+                { key: 'incidents', label: 'Incidents', count: incidents.length || null, tone: (counts.critical ? 'critical' : counts.warning ? 'warning' : '') },
+                { key: 'gpus', label: 'GPUs', count: s.gpus.length || null },
+                ...(fleetOn || tab === 'fleet' ? [{ key: 'fleet', label: 'Fleet', count: store_1.live.fleet ? store_1.live.fleet.totals.members : null }] : []),
+            ],
+        },
+        {
+            label: 'Plan',
+            items: [
+                { key: 'capacity', label: 'Capacity' },
+                { key: 'workloads', label: 'Workloads', count: s.pods && s.pods.length ? s.pods.length : null },
+            ],
+        },
+        {
+            label: 'Setup',
+            items: [
+                { key: 'sources', label: 'Sources', count: `${connected} of ${enabled}`, tone: (connected < enabled ? 'warning' : ''), also: SOURCES_VIEWS.map((x) => x[0]) },
+                { key: 'thresholds', label: 'Rules & thresholds', also: RULES_VIEWS.map((x) => x[0]) },
+                { key: 'activity', label: 'Activity log' },
+                { key: 'license', label: 'Licence' },
+            ],
+        },
+    ];
+    let title = '';
+    let sub = null;
     let body = null;
     switch (tab) {
         case 'command':
-            body = ((0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)(finops_1.BurnStrip, { burn: store.timeline.burn }),
-                (0, views_a_1.renderCommandCenter)(store_1.live, s, setTab, props.onExit)));
+            title = 'Overview';
+            sub = `${cluster} · ${s.gpus.length} GPU${s.gpus.length === 1 ? '' : 's'} · read-only`;
+            body = ((0, jsx_runtime_1.h)("div", { className: "stack" },
+                crashTotal > 0 ? ((0, jsx_runtime_1.h)("div", { className: "attention" },
+                    (0, jsx_runtime_1.h)("p", null,
+                        (0, jsx_runtime_1.h)("strong", null,
+                            crashTotal,
+                            " GPU workload",
+                            crashTotal === 1 ? '' : 's',
+                            " crashed in the last ",
+                            store.timeline.filters.windowHours >= 48 ? `${Math.round(store.timeline.filters.windowHours / 24)} days` : `${store.timeline.filters.windowHours} hours`,
+                            "."),
+                        ' ',
+                        "Each one has its GPU, container and Kubernetes events lined up on one timeline."),
+                    (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: () => setTab('timelines') }, "Review crashes"))) : null,
+                !noGpuYet ? ((0, jsx_runtime_1.h)("div", { className: `health-banner ${(0, views_a_1.verdictClass)(pf.verdict)}` },
+                    (0, jsx_runtime_1.h)("div", null,
+                        (0, jsx_runtime_1.h)("div", { className: "health-line" },
+                            (0, jsx_runtime_1.h)("span", { className: `badge ${(0, views_a_1.verdictClass)(pf.verdict)}` }, pf.verdict),
+                            (0, jsx_runtime_1.h)("strong", null, pf.verdict_text)),
+                        ov && s.gpus.length > 0 ? (0, jsx_runtime_1.h)("div", { className: "lv-note" }, ov.fleet_health_headline) : null))) : null,
+                (0, views_a_1.renderCommandCenter)(store_1.live, s, setTab, props.onExit),
+                !noGpuYet ? (0, jsx_runtime_1.h)(finops_1.BurnStrip, { burn: store.timeline.burn }) : null));
             break;
         case 'timelines':
+            title = 'Crashes';
+            sub = 'GPU workloads that exited, with their GPU, container and Kubernetes events on one timeline';
             body = (0, TimelineView_1.renderTimelines)({ onOpenSimulation: props.onExit });
             break;
         case 'license':
+            title = 'Licence';
             body = (0, finops_1.renderLicensePanel)();
             break;
         case 'fleet':
+            title = 'Fleet';
+            sub = 'Every GPU Lens instance this one can see';
             body = (0, views_c_1.renderFleet)(store_1.live);
             break;
-        case 'preflight':
-            body = (0, views_a_1.renderPreflight)(store_1.live, s, () => store.recheck());
-            break;
         case 'gpus':
+            title = 'GPUs';
             body = (0, views_a_1.renderGPUs)(store_1.live, s, gpuFilters, setGpuFilters, openGpu, setOpenGpu);
             break;
         case 'incidents':
+            title = 'Incidents';
+            sub = 'What the six deterministic rules found this cycle';
             body = ((0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("div", { className: "lv-subnav" }, [['queue', `Queue (${incidents.length})`], ['detail', 'Detail']].map(([k, l]) => ((0, jsx_runtime_1.h)("button", { className: `lv-subtab ${incView === k ? 'active' : ''}`, onClick: () => setIncView(k) }, l)))),
+                (0, jsx_runtime_1.h)(shell_1.SubNav, { items: [['queue', `Queue (${incidents.length})`], ['detail', 'Detail']], active: incView, onChange: setIncView }),
                 incView === 'queue'
                     ? (0, App_1.renderIncidentsTab)(filteredIncidents, sev, setSev, cat, setCat, query, setQuery, openIncident)
                     : (0, App_1.renderIncidentDetailTab)(selectedNow, incidents, setSelected),
@@ -2031,226 +2377,142 @@ function LiveConsole(props) {
                     " The incident list is empty because no GPU is reporting \u2014 not because the fleet is healthy."))));
             break;
         case 'capacity':
-            body = ov && ov.capacity_summary && s.gpus.length ? ((0, jsx_runtime_1.h)("div", null,
+            title = 'Capacity';
+            body = ov && ov.capacity_summary && s.gpus.length ? ((0, jsx_runtime_1.h)("div", { className: "stack" },
                 (0, jsx_runtime_1.h)(finops_1.BurnStrip, { burn: store.timeline.burn }),
-                (0, App_1.renderCapacityTab)(ov.capacity_summary))) : ((0, jsx_runtime_1.h)("div", { className: "panel" },
-                (0, jsx_runtime_1.h)(ui_1.Empty, { title: "Capacity needs GPU telemetry" }, "Capacity math runs as soon as a source reports GPUs.")));
+                (0, App_1.renderCapacityTab)(ov.capacity_summary))) : ((0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+                (0, jsx_runtime_1.h)("h2", { className: "card-title" }, "Capacity needs GPU telemetry"),
+                (0, jsx_runtime_1.h)("p", { className: "muted" }, "Capacity math runs as soon as a source reports GPUs.")));
             break;
         case 'workloads':
+            title = 'Workloads';
             body = (0, views_b_1.renderWorkloads)(s);
             break;
         case 'sources':
-            body = (0, views_b_1.renderSources)(s, () => store.recheck(), store_1.live.busy);
-            break;
+        case 'preflight':
         case 'host':
-            body = (0, views_a_1.renderHost)(store_1.live, s);
+        case 'connections': {
+            title = 'Sources';
+            sub = 'Where GPU Lens reads telemetry from. Every request it makes is read-only.';
+            let inner = null;
+            if (tab === 'sources')
+                inner = (0, views_b_1.renderSources)(s, () => store.recheck(), store_1.live.busy);
+            else if (tab === 'preflight')
+                inner = (0, views_a_1.renderPreflight)(store_1.live, s, () => store.recheck());
+            else if (tab === 'host')
+                inner = (0, views_a_1.renderHost)(store_1.live, s);
+            else
+                inner = conn
+                    ? ((0, jsx_runtime_1.h)("div", null,
+                        (0, views_b_1.renderConnections)(s, conn, setConn, saveConn, () => setConn((0, views_b_1.draftFromConfig)(s.config)), store_1.live.busy),
+                        (0, views_c_1.renderAlerting)(s, canOperate, store_1.live.busy, () => store.testAlerts()),
+                        (0, views_c_1.renderPersistence)(s)))
+                    : (0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+                        (0, jsx_runtime_1.h)("p", { className: "muted" }, "Loading\u2026"));
+            body = ((0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)(shell_1.SubNav, { items: SOURCES_VIEWS, active: tab, onChange: setTab }),
+                inner));
             break;
-        case 'connections':
-            body = conn
-                ? ((0, jsx_runtime_1.h)("div", null,
-                    (0, views_b_1.renderConnections)(s, conn, setConn, saveConn, () => setConn((0, views_b_1.draftFromConfig)(s.config)), store_1.live.busy),
-                    (0, views_c_1.renderAlerting)(s, canOperate, store_1.live.busy, () => store.testAlerts()),
-                    (0, views_c_1.renderPersistence)(s)))
-                : (0, jsx_runtime_1.h)("div", { className: "panel" }, "Loading\u2026");
-            break;
+        }
         case 'thresholds':
-            body = (0, views_b_1.renderThresholds)(s, thDraft, setThDraft, applyThresholds, resetThresholds, store_1.live.busy, canOperate);
+        case 'rules':
+            title = 'Rules & thresholds';
+            sub = 'Six deterministic rules. Change a threshold here; the rules themselves are fixed.';
+            body = ((0, jsx_runtime_1.h)("div", null,
+                (0, jsx_runtime_1.h)(shell_1.SubNav, { items: RULES_VIEWS, active: tab, onChange: setTab }),
+                tab === 'thresholds'
+                    ? (0, views_b_1.renderThresholds)(s, thDraft, setThDraft, applyThresholds, resetThresholds, store_1.live.busy, canOperate)
+                    : (0, App_1.renderRulesTab)(s.rules || [])));
             break;
         case 'activity':
+            title = 'Activity log';
             body = (0, views_b_1.renderActivity)(store_1.live, s, actFilter, setActFilter);
             break;
-        case 'rules':
-            body = (0, App_1.renderRulesTab)(s.rules || []);
-            break;
-        default: body = null;
+        default:
+            body = null;
     }
-    const pf = s.preflight;
-    const counts = (ov && ov.active_incident_counts) || { critical: 0, warning: 0, inconclusive: 0 };
-    const tabCount = (k) => {
-        if (k === 'incidents')
-            return incidents.length;
-        if (k === 'gpus')
-            return s.gpus.length;
-        if (k === 'activity')
-            return store_1.live.activity.length;
-        if (k === 'fleet')
-            return store_1.live.fleet ? store_1.live.fleet.totals.members : null;
-        if (k === 'timelines')
-            return store.timeline.list ? store.timeline.list.total : null;
-        return null;
-    };
-    return ((0, jsx_runtime_1.h)("div", { className: "lv-root" },
-        (0, jsx_runtime_1.h)("div", { className: "lv-topbar" },
-            (0, jsx_runtime_1.h)("div", { className: "lv-live-pill" },
-                (0, jsx_runtime_1.h)("span", { className: `lv-pulse ${running && !stale ? 'on' : ''}` }),
-                running ? (stale ? 'STALLED' : 'LIVE') : 'PAUSED'),
-            (0, jsx_runtime_1.h)("span", { className: "lv-note mono" },
-                s.status.runtime,
-                " v",
-                s.status.version,
-                " \u00B7 ",
-                s.status.hostname,
-                " \u00B7 cycle ",
-                s.status.tick,
-                " \u00B7 every ",
-                s.status.interval_seconds,
-                "s",
-                s.status.last_tick_duration_ms ? ` · last cycle ${(0, ui_1.num)(s.status.last_tick_duration_ms, 0)} ms` : ''),
-            (0, jsx_runtime_1.h)("div", { style: { flex: '1' } }),
+    const runtimeLine = `${s.status.runtime} v${s.status.version} · ${s.status.hostname} · cycle ${s.status.tick} · every ${s.status.interval_seconds}s` +
+        (s.status.last_tick_duration_ms ? ` · last cycle ${(0, ui_1.num)(s.status.last_tick_duration_ms, 0)} ms` : '');
+    const statusKind = !running ? 'is-paused' : stale ? 'is-stalled' : noGpuYet ? 'is-nodata' : 'is-live';
+    const statusText = !running ? 'Paused' : stale ? 'Stalled' : noGpuYet ? 'Live · no GPU data' : `Live · every ${s.status.interval_seconds}s`;
+    const menu = [
+        running
+            ? { label: 'Pause collection', onClick: () => store.stop(), disabled: store_1.live.busy !== '' || !canOperate, title: canOperate ? '' : 'Viewer role: read-only' }
+            : { label: 'Resume collection', onClick: () => store.start(), disabled: store_1.live.busy !== '' },
+        { label: 'Export snapshot (JSON)', onClick: () => (0, ui_1.download)(`gpu-lens-live-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, store.exportSnapshot()) },
+        (0, theme_1.themeMenuItem)(),
+        { label: 'Open demo scenarios', onClick: props.onExit },
+    ];
+    return ((0, jsx_runtime_1.h)(shell_1.Shell, { context: fleetOn && store_1.live.fleet && store_1.live.fleet.members.length > 1 ? ((0, jsx_runtime_1.h)("select", { className: "input app-select", "aria-label": "GPU Lens instance", title: "Jump to another GPU Lens instance in this fleet", onChange: (e) => {
+                const m = (store_1.live.fleet ? store_1.live.fleet.members : []).find((x) => x.name === e.target.value);
+                if (m && m.kind === 'peer' && m.url && m.url.indexOf('http') === 0)
+                    window.open(m.url, '_blank', 'noopener');
+            } }, (store_1.live.fleet ? store_1.live.fleet.members : []).map((m) => ((0, jsx_runtime_1.h)("option", { key: m.name, value: m.name, selected: m.kind === 'local' },
+            m.name,
+            m.kind === 'local' ? ' (this instance)' : '',
+            m.license_limited ? ' · Pro' : ''))))) : ((0, jsx_runtime_1.h)("span", { className: "app-cluster", title: "Cluster or host this console reads from" }, cluster)), status: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+            (0, jsx_runtime_1.h)("span", { className: 'status-pill ' + statusKind, title: runtimeLine },
+                (0, jsx_runtime_1.h)("span", { className: "status-dot" }),
+                statusText),
+            s.status.emulated ? (0, jsx_runtime_1.h)("span", { className: "tag tag-lab", title: "The connected endpoints are the GPU Lens Live Lab emulator, not real hardware" }, "Synthetic test lab") : null), actions: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+            (0, jsx_runtime_1.h)(shell_1.SeverityChip, { critical: counts.critical, warning: counts.warning, inconclusive: counts.inconclusive, onClick: () => setTab('incidents') }),
             (0, jsx_runtime_1.h)(finops_1.PlanBadge, { lic: store.timeline.license, onOpen: () => setTab('license') }),
-            fleetOn && store_1.live.fleet && store_1.live.fleet.members.length > 1 && ((0, jsx_runtime_1.h)("select", { className: "input lv-cluster", title: "Jump to another GPU Lens instance in this fleet", onChange: (e) => {
-                    const m = (store_1.live.fleet ? store_1.live.fleet.members : []).find((x) => x.name === e.target.value);
-                    if (m && m.kind === 'peer' && m.url && m.url.indexOf('http') === 0)
-                        window.open(m.url, '_blank', 'noopener');
-                } }, (store_1.live.fleet ? store_1.live.fleet.members : []).map((m) => ((0, jsx_runtime_1.h)("option", { key: m.name, value: m.name, selected: m.kind === 'local' },
-                m.name,
-                m.kind === 'local' ? ' (this instance)' : '',
-                m.license_limited ? ' · Pro' : ''))))),
-            s.status.auth_enabled && ((0, jsx_runtime_1.h)("span", { className: "lv-note", title: "Signed in with HTTP basic authentication" },
-                "signed in as ",
-                (0, jsx_runtime_1.h)("b", { className: "mono" }, s.status.user),
+            s.status.auth_enabled ? ((0, jsx_runtime_1.h)("span", { className: "app-user", title: "Signed in with HTTP basic authentication" },
+                s.status.user,
                 " (",
                 s.status.role,
-                ")")),
-            running
-                ? (0, jsx_runtime_1.h)("button", { className: "btn", disabled: store_1.live.busy !== '' || !canOperate, title: canOperate ? '' : 'Viewer role: read-only', onClick: () => store.stop() }, "Pause collection")
-                : (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", disabled: store_1.live.busy !== '', onClick: () => store.start() }, "Resume collection"),
-            (0, jsx_runtime_1.h)("button", { className: "btn", disabled: store_1.live.busy !== '' || !canOperate, title: canOperate ? '' : 'Viewer role: read-only', onClick: () => store.recheck() }, store_1.live.busy === 'recheck' ? 'Checking…' : 'Re-check everything'),
-            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => (0, ui_1.download)(`gpu-lens-live-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, store.exportSnapshot()) }, "Export JSON"),
-            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onExit }, "Open the simulation \u2192")),
-        (0, views_c_1.viewerBanner)(s),
-        s.status.emulated && ((0, jsx_runtime_1.h)("div", { className: "lv-emulated" },
-            (0, jsx_runtime_1.h)("b", null, "EMULATED DATA"),
-            " \u2014 the connected DCGM/Kubernetes endpoints are the GPU Lens ",
-            (0, jsx_runtime_1.h)("span", { className: "mono" }, "Live Lab"),
-            " synthetic emulator, not real hardware. Everything below is computed live, but the GPUs do not exist.")),
-        store_1.live.error && ((0, jsx_runtime_1.h)("div", { className: "lv-alert error" },
-            (0, jsx_runtime_1.h)("span", null,
-                (0, jsx_runtime_1.h)("b", null, "Connection problem:"),
-                " ",
-                store_1.live.error),
-            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => store.clearMessages() }, "Dismiss"))),
-        store_1.live.notice && ((0, jsx_runtime_1.h)("div", { className: "lv-alert ok" },
-            (0, jsx_runtime_1.h)("span", null, store_1.live.notice),
-            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => store.clearMessages() }, "Dismiss"))),
-        !running && ((0, jsx_runtime_1.h)("div", { className: "lv-alert warn" },
-            (0, jsx_runtime_1.h)("span", null,
-                (0, jsx_runtime_1.h)("b", null, "Collection is not running."),
-                " ",
-                s.status.state_reason || 'Press Resume to start collecting again.'),
-            (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: () => store.start() }, "Resume"))),
-        (0, jsx_runtime_1.h)("header", { className: "top-header" },
-            (0, jsx_runtime_1.h)("div", { className: "brand-group" },
-                (0, jsx_runtime_1.h)("div", { className: "brand-logo live" }, "GL"),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("div", { className: "brand-title" },
-                        "GPU Lens ",
-                        (0, jsx_runtime_1.h)("span", { className: "lv-live-tag" }, "LIVE")),
-                    (0, jsx_runtime_1.h)("div", { className: "brand-subtitle" },
-                        "Cluster: ",
-                        (0, jsx_runtime_1.h)("span", { className: "mono", style: { color: '#e2e8f0' } }, (ov && ov.cluster_name) || s.status.hostname),
-                        " \u00B7 read-only"))),
-            (0, jsx_runtime_1.h)("nav", { className: "nav-tabs lv-tabs" }, tabs.map(([k, label]) => ((0, jsx_runtime_1.h)("button", { className: `nav-tab ${tab === k ? 'active' : ''}`, onClick: () => setTab(k) },
-                label,
-                tabCount(k) !== null && (0, jsx_runtime_1.h)("span", { className: "tab-count" }, tabCount(k))))))),
-        (0, jsx_runtime_1.h)("main", { className: "main-container" },
-            (0, jsx_runtime_1.h)("div", { className: `health-banner ${(0, views_a_1.verdictClass)(pf.verdict)}` },
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("div", { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-                        (0, jsx_runtime_1.h)("span", { className: `badge ${(0, views_a_1.verdictClass)(pf.verdict)}` }, pf.verdict),
-                        (0, jsx_runtime_1.h)("strong", { style: { fontSize: '14.5px' } }, pf.verdict_text)),
-                    ov && s.gpus.length > 0 && ((0, jsx_runtime_1.h)("div", { className: "lv-note", style: { marginTop: '4px' } }, ov.fleet_health_headline))),
-                (0, jsx_runtime_1.h)("div", { className: "mono", style: { fontSize: '12px' } },
-                    "Critical: ",
-                    counts.critical || 0,
-                    " \u00B7 Warning: ",
-                    counts.warning || 0,
-                    " \u00B7 Inconclusive: ",
-                    counts.inconclusive || 0)),
-            body,
-            (0, jsx_runtime_1.h)("div", { className: "lv-footer lv-note" },
-                "Read-only by construction: every request GPU Lens makes to your infrastructure is a GET/HEAD or an allow-listed nvidia-smi / amd-smi query.",
-                s.alerts && s.alerts.enabled ? ' Alerts are POSTed only to the destinations configured at startup.' : '',
-                " ",
-                ov && (0, jsx_runtime_1.h)(ui_1.Badge, { kind: "info" }, ov.data_mode)))));
+                ")")) : null,
+            (0, jsx_runtime_1.h)("button", { className: "btn", disabled: store_1.live.busy !== '' || !canOperate, title: canOperate ? 'Check every source again now' : 'Viewer role: read-only', onClick: () => store.recheck() }, store_1.live.busy === 'recheck' ? 'Checking…' : 'Re-check')), menu: menu, nav: nav, active: tab, onNav: setTab, navFooter: (0, jsx_runtime_1.h)("button", { className: "nav-demo", onClick: props.onExit }, "Try a demo scenario \u2192"), notices: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+            (0, views_c_1.viewerBanner)(s),
+            s.status.emulated && ((0, jsx_runtime_1.h)("div", { className: "lv-emulated" },
+                (0, jsx_runtime_1.h)("b", null, "Synthetic data."),
+                " The connected DCGM and Kubernetes endpoints are the GPU Lens ",
+                (0, jsx_runtime_1.h)("span", { className: "mono" }, "Live Lab"),
+                " emulator, not real hardware. Everything is computed live, but these GPUs do not exist.")),
+            store_1.live.error && ((0, jsx_runtime_1.h)("div", { className: "lv-alert error" },
+                (0, jsx_runtime_1.h)("span", null,
+                    (0, jsx_runtime_1.h)("b", null, "Connection problem:"),
+                    " ",
+                    store_1.live.error),
+                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => store.clearMessages() }, "Dismiss"))),
+            store_1.live.notice && ((0, jsx_runtime_1.h)("div", { className: "lv-alert ok" },
+                (0, jsx_runtime_1.h)("span", null, store_1.live.notice),
+                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => store.clearMessages() }, "Dismiss"))),
+            !running && ((0, jsx_runtime_1.h)("div", { className: "lv-alert warn" },
+                (0, jsx_runtime_1.h)("span", null,
+                    (0, jsx_runtime_1.h)("b", null, "Collection is not running."),
+                    " ",
+                    s.status.state_reason || 'Press Resume to start collecting again.'),
+                (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: () => store.start() }, "Resume")))), footer: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+            "Read-only by construction: every request GPU Lens makes to your infrastructure is a GET/HEAD or an allow-listed nvidia-smi / amd-smi query.",
+            s.alerts && s.alerts.enabled ? ' Alerts are POSTed only to the destinations configured at startup.' : '',
+            (0, jsx_runtime_1.h)("span", { className: "app-footer-meta" },
+                runtimeLine,
+                ov ? ` · ${ov.data_mode}` : '')) },
+        (0, jsx_runtime_1.h)(shell_1.PageHead, { title: title, sub: sub }),
+        body));
 }
 
   };
   __modules["live/SimTimelineView"] = function(module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.renderSimTimelines = renderSimTimelines;
+exports.SimTimelines = SimTimelines;
 // Crash Timeline in the offline simulation.
 //
-// Same correlator, same renderer, same honest-precision rules as the live view — only the endpoint
-// differs. If a fixture scenario carries no crash-timeline events, the view says so instead of pretending
-// the cluster was clean.
+// Same correlator, same renderer (crashview.tsx), same honest-precision rules as the live view — only the
+// endpoint differs. If a fixture scenario carries no crash-timeline events, the view says so instead of
+// pretending the cluster was clean.
 const jsx_runtime_1 = require("../jsx-runtime");
-const ui_1 = require("./ui");
-function rootCauseKind(rc) {
-    switch (rc) {
-        case 'gpu_hardware_fault':
-            return 'critical';
-        case 'container_oom_killed':
-            return 'warning';
-        case 'kubernetes_eviction_or_node_failure':
-            return 'blindspot';
-        default:
-            return 'info';
-    }
-}
-function money(v) {
-    return v === null || v === undefined ? '—' : '$' + v.toFixed(2);
-}
-function offsetOf(occurredAt, crashISO, precision, uncertainty) {
-    const d = (new Date(occurredAt).getTime() - new Date(crashISO).getTime()) / 1000;
-    const mag = Math.abs(d);
-    if (mag < 1)
-        return '0s CRASH';
-    let body;
-    if (mag < 90)
-        body = `${d > 0 ? '+' : '−'}${Math.round(mag)}s`;
-    else if (mag < 3600)
-        body = `${d > 0 ? '+' : '−'}${(mag / 60).toFixed(1)}m`;
-    else
-        body = `${d > 0 ? '+' : '−'}${(mag / 3600).toFixed(1)}h`;
-    if (precision === 'poll_bounded' && uncertainty >= 1)
-        return `≈${body} (±${Math.round(uncertainty)}s)`;
-    return body;
-}
+const crashview_1 = require("./crashview");
 async function getJSON(path) {
     const resp = await fetch(path, { headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (!resp.ok)
         throw new Error(`HTTP ${resp.status}`);
     return (await resp.json());
 }
-function SimEventRow(props) {
-    const [open, setOpen] = (0, jsx_runtime_1.useState)(false);
-    const ev = props.ev;
-    const details = ev.details || {};
-    const keys = Object.keys(details).sort();
-    const isCrash = Math.abs(new Date(ev.occurred_at).getTime() - new Date(props.crashISO).getTime()) < 1000 && ev.source === 'container';
-    return ((0, jsx_runtime_1.h)("li", { className: 'tl-row' + (isCrash ? ' tl-row-crash' : '') },
-        (0, jsx_runtime_1.h)("div", { className: "tl-marker", "aria-hidden": "true" }),
-        (0, jsx_runtime_1.h)("div", { className: "tl-offset" }, offsetOf(ev.occurred_at, props.crashISO, ev.precision, ev.uncertainty_seconds)),
-        (0, jsx_runtime_1.h)("div", { className: "tl-body" },
-            (0, jsx_runtime_1.h)("div", { className: "tl-head" },
-                (0, jsx_runtime_1.h)("span", { className: 'tl-src tl-src-' + ev.source }, ev.source),
-                (0, jsx_runtime_1.h)("code", { className: 'tl-code sev-' + ev.severity }, ev.code),
-                (0, jsx_runtime_1.h)("span", { className: "tl-time" }, (0, ui_1.clock)(ev.occurred_at)),
-                keys.length > 0 ? ((0, jsx_runtime_1.h)("button", { className: "tl-toggle", onClick: () => setOpen(!open) }, open ? 'Hide detail' : 'Detail')) : null),
-            (0, jsx_runtime_1.h)("div", { className: "tl-summary" }, ev.summary),
-            ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1 ? ((0, jsx_runtime_1.h)("div", { className: "tl-precision" },
-                "Found by a scrape: the exact moment is known only to within ",
-                Math.round(ev.uncertainty_seconds),
-                "s.")) : null,
-            open ? ((0, jsx_runtime_1.h)("div", { className: "tl-details" },
-                (0, jsx_runtime_1.h)("table", { className: "tl-detail-table" },
-                    (0, jsx_runtime_1.h)("tbody", null, keys.map((k) => ((0, jsx_runtime_1.h)("tr", { key: k },
-                        (0, jsx_runtime_1.h)("th", null, k),
-                        (0, jsx_runtime_1.h)("td", null, details[k])))))))) : null)));
-}
-function renderSimTimelines(scenarioID) {
+/** A component (not a render function) so its hooks belong to it, not to whichever view draws it. */
+function SimTimelines(props) {
     const [list, setList] = (0, jsx_runtime_1.useState)(null);
     const [detail, setDetail] = (0, jsx_runtime_1.useState)(null);
     const [selected, setSelected] = (0, jsx_runtime_1.useState)('');
@@ -2260,6 +2522,7 @@ function renderSimTimelines(scenarioID) {
         setList(null);
         setDetail(null);
         setSelected('');
+        setErr('');
         getJSON('/api/v1/timelines')
             .then((l) => {
             if (cancelled)
@@ -2277,7 +2540,7 @@ function renderSimTimelines(scenarioID) {
             .catch((e) => { if (!cancelled)
             setErr(e?.message || 'Could not load crash timelines.'); });
         return () => { cancelled = true; };
-    }, [scenarioID]);
+    }, [props.scenarioID]);
     function open(id) {
         setSelected(id);
         setDetail(null);
@@ -2286,129 +2549,40 @@ function renderSimTimelines(scenarioID) {
             .catch(() => setErr('Could not load that crash timeline.'));
     }
     if (err)
-        return (0, jsx_runtime_1.h)("div", { className: "panel" },
-            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Crash timelines"),
+        return (0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+            (0, jsx_runtime_1.h)("h2", { className: "card-title" }, "Crash timelines"),
             (0, jsx_runtime_1.h)("p", { className: "muted" }, err));
     if (!list)
-        return (0, jsx_runtime_1.h)("div", { className: "panel" },
-            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Loading crash timelines\u2026"));
+        return (0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Loading crash timelines\u2026"));
     const rows = list.timelines || [];
     if (rows.length === 0) {
-        return ((0, jsx_runtime_1.h)(ui_1.Empty, { title: "No GPU crashes in this scenario" },
-            (0, jsx_runtime_1.h)("p", null, "This simulation scenario carries no crash-timeline events."),
+        return ((0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+            (0, jsx_runtime_1.h)("h2", { className: "card-title" }, "No GPU crashes in this scenario"),
             (0, jsx_runtime_1.h)("p", { className: "muted" },
-                "Pick ",
-                (0, jsx_runtime_1.h)("strong", null, "Workload failure correlation"),
+                "This scenario has no crash-timeline events. Pick ",
+                (0, jsx_runtime_1.h)("strong", null, "GPU Crash Timeline"),
                 " or ",
-                (0, jsx_runtime_1.h)("strong", null, "GPU crash timeline"),
-                " in the scenario banner above to see a full correlated crash.")));
+                (0, jsx_runtime_1.h)("strong", null, "Workload failure correlation"),
+                " in the scenario menu at the top to see a full correlated crash.")));
     }
-    return ((0, jsx_runtime_1.h)("div", { className: "tl-split" },
-        (0, jsx_runtime_1.h)("aside", { className: "tl-rail" },
-            (0, jsx_runtime_1.h)("div", { className: "tl-rail-head" },
+    return ((0, jsx_runtime_1.h)("div", { className: "crash-split" },
+        (0, jsx_runtime_1.h)("div", { className: "crash-list", "aria-label": "Crashes" },
+            (0, jsx_runtime_1.h)("div", { className: "crash-list-head" },
                 rows.length,
                 " crash",
                 rows.length === 1 ? '' : 'es',
                 " in this scenario"),
-            (0, jsx_runtime_1.h)("div", { className: "tl-rail-list" }, rows.map((t) => ((0, jsx_runtime_1.h)("button", { key: t.id, className: 'crash-card' + (t.id === selected ? ' is-selected' : ''), onClick: () => open(t.id) },
-                (0, jsx_runtime_1.h)("div", { className: "crash-card-top" },
-                    (0, jsx_runtime_1.h)("span", { className: "crash-pod" }, t.pod)),
-                (0, jsx_runtime_1.h)("div", { className: "crash-ns" }, t.namespace),
-                (0, jsx_runtime_1.h)("div", { className: "crash-chips" },
-                    (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
-                    t.exit_code !== null && t.exit_code !== undefined ? (0, jsx_runtime_1.h)("span", { className: "chip chip-exit" },
-                        "exit ",
-                        t.exit_code) : null),
-                (0, jsx_runtime_1.h)("div", { className: "crash-card-foot" },
-                    (0, jsx_runtime_1.h)("span", null, t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'GPU not attributed'),
-                    (0, jsx_runtime_1.h)("span", { className: "crash-cost" }, money(t.estimated_wasted_cost_usd)))))))),
-        (0, jsx_runtime_1.h)("section", { className: "tl-pane" }, detail ? ((0, jsx_runtime_1.h)("div", { className: "tl-detail-pane" },
-            (0, jsx_runtime_1.h)("div", { className: "tl-summary-header" },
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("div", { className: "tl-title" },
-                        detail.namespace,
-                        "/",
-                        (0, jsx_runtime_1.h)("strong", null, detail.pod)),
-                    (0, jsx_runtime_1.h)("div", { className: "tl-sub" },
-                        detail.owner_kind ? `${detail.owner_kind}/${detail.owner_name} · ` : '',
-                        "node ",
-                        detail.node || '—')),
-                (0, jsx_runtime_1.h)("div", { className: "tl-actions" },
-                    (0, jsx_runtime_1.h)("a", { className: "btn", href: `/api/v1/timelines/${encodeURIComponent(detail.id)}/export?format=markdown`, target: "_blank", rel: "noopener" }, "Export Markdown"),
-                    (0, jsx_runtime_1.h)("a", { className: "btn", href: `/api/v1/timelines/${encodeURIComponent(detail.id)}/export?format=json`, target: "_blank", rel: "noopener" }, "JSON"))),
-            (0, jsx_runtime_1.h)("div", { className: "tl-verdict" },
-                (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(detail.likely_root_cause) }, detail.root_cause_label),
-                (0, jsx_runtime_1.h)("span", { className: "tl-strength" },
-                    "evidence: ",
-                    detail.root_cause_confidence),
-                detail.root_cause_rule_ref ? (0, jsx_runtime_1.h)("code", { className: "tl-rule" }, detail.root_cause_rule_ref) : null),
-            (0, jsx_runtime_1.h)("p", { className: "tl-basis" }, detail.root_cause_basis),
-            (0, jsx_runtime_1.h)("div", { className: "tl-facts" },
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("span", null, "Started"),
-                    (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(detail.started_at))),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("span", null, "Crashed"),
-                    (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(detail.crash_time))),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("span", null, "Ran for"),
-                    (0, jsx_runtime_1.h)("strong", null, (0, ui_1.duration)(detail.run_seconds))),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("span", null, "Exit"),
-                    (0, jsx_runtime_1.h)("strong", null,
-                        detail.exit_code ?? '—',
-                        detail.termination_reason ? ` (${detail.termination_reason})` : '')),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("span", null, "GPUs"),
-                    (0, jsx_runtime_1.h)("strong", null, detail.gpu_count > 0 ? `${detail.gpu_count}× ${detail.gpu_model || 'GPU'}` : 'not attributed')),
-                (0, jsx_runtime_1.h)("div", null,
-                    (0, jsx_runtime_1.h)("span", null, "Est. cost of lost run"),
-                    (0, jsx_runtime_1.h)("strong", { title: detail.cost_basis || '' }, detail.estimated_wasted_cost_usd !== null && detail.estimated_wasted_cost_usd !== undefined ? `${money(detail.estimated_wasted_cost_usd)} (estimate)` : 'unknown'))),
-            detail.gpu_uuids && detail.gpu_uuids.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-uuids" }, detail.gpu_uuids.map((u) => (0, jsx_runtime_1.h)("code", { key: u }, u)))) : null,
-            detail.coverage_gaps && detail.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-gaps" },
-                (0, jsx_runtime_1.h)("strong", null, "This timeline may be incomplete"),
-                (0, jsx_runtime_1.h)("ul", null, detail.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'g' + i }, g))))) : null,
-            (0, jsx_runtime_1.h)("h4", { className: "tl-section" }, "Correlated timeline"),
-            (0, jsx_runtime_1.h)("ol", { className: "tl-list" }, (detail.events || []).map((ev) => (0, jsx_runtime_1.h)(SimEventRow, { key: ev.id, ev: ev, crashISO: detail.crash_time }))))) : ((0, jsx_runtime_1.h)("div", { className: "panel" },
-            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Loading\u2026"))))));
+            rows.map((t) => ((0, jsx_runtime_1.h)(crashview_1.CrashCard, { key: t.id, row: t, selected: t.id === selected, currency: "USD", onSelect: () => open(t.id) })))),
+        detail ? ((0, jsx_runtime_1.h)(crashview_1.CrashDetail, { t: detail, currency: "USD", actions: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+                (0, jsx_runtime_1.h)("a", { className: "btn btn-primary", href: `/api/v1/timelines/${encodeURIComponent(detail.id)}/export?format=markdown`, target: "_blank", rel: "noopener" }, "Export postmortem"),
+                (0, jsx_runtime_1.h)("a", { className: "btn", href: `/api/v1/timelines/${encodeURIComponent(detail.id)}/export?format=json`, target: "_blank", rel: "noopener" }, "JSON")) })) : ((0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Loading\u2026")))));
 }
 
   };
   __modules["live/store"] = function(module, exports, require) {
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.timeline = exports.live = void 0;
 exports.refresh = refresh;
@@ -2431,7 +2605,7 @@ exports.licensed = licensed;
 // Polling store for the live console. Lives outside the component tree so that polling survives re-renders;
 // components read `live` and call `requestRender` through the helpers below.
 const jsx_runtime_1 = require("../jsx-runtime");
-const api = __importStar(require("./api"));
+const api = require("./api");
 exports.live = {
     active: false,
     state: null,
@@ -2757,304 +2931,118 @@ function licensed(feature) {
   };
   __modules["live/TimelineView"] = function(module, exports, require) {
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.renderTimelines = renderTimelines;
-// Crash Timeline workspace — the hero view.
+// Crash Timeline workspace — the hero view of the live console.
 //
-// Split-pane master/detail: the crash feed on the left, the correlated timeline on the right.
-//
-// Two conventions matter here and are load-bearing:
-//
-//  1. Every list row and every expandable event carries a stable `key`. The JSX runtime keys component
-//     hook state by position in the tree unless a key is present (see childPathSegment in jsx-runtime),
-//     so without one an expanded JSON drawer would jump to a different row the moment a filter changes.
-//
-//  2. Relative offsets are rendered from the backend's honest precision fields. An event discovered by a
-//     scrape shows "≈-40s (±15s)", not "-40s". GPU Lens polls Kubernetes at a 15-second floor and DCGM at
-//     5 seconds, so a bare offset would be a precision the pipeline cannot deliver.
+// Master/detail: the crash list on the left, the selected crash on the right (verdict, facts, a swimlane of
+// GPU / container / Kubernetes events on one time axis, and the event table). The pieces are shared with the
+// simulation in crashview.tsx, so both draw the same thing from the same rules.
 const jsx_runtime_1 = require("../jsx-runtime");
-const store = __importStar(require("./store"));
+const store = require("./store");
 const store_1 = require("./store");
-const ui_1 = require("./ui");
+const crashview_1 = require("./crashview");
 const ROOT_CAUSE_CHIPS = [
     ['all', 'All'],
     ['gpu_hardware_fault', 'GPU fault'],
-    ['container_oom_killed', 'OOMKilled'],
+    ['container_oom_killed', 'Out of memory'],
     ['kubernetes_eviction_or_node_failure', 'Evicted'],
     ['application_or_cuda_error', 'App error'],
 ];
 const WINDOWS = [
-    [24, '24h'],
-    [24 * 7, '7d'],
-    [24 * 30, '30d'],
-    [24 * 90, '90d'],
+    [24, 'Last 24 hours'],
+    [24 * 7, 'Last 7 days'],
+    [24 * 30, 'Last 30 days'],
+    [24 * 90, 'Last 90 days'],
 ];
-/** Maps a root cause to one of the existing status tokens, so both themes keep working. */
-function rootCauseKind(rc) {
-    switch (rc) {
-        case 'gpu_hardware_fault':
-            return 'critical';
-        case 'container_oom_killed':
-            return 'warning';
-        case 'kubernetes_eviction_or_node_failure':
-            return 'blindspot';
-        default:
-            return 'info';
-    }
-}
-/** Source badge colour: GPU warm, Kubernetes cool, container neutral. */
-function sourceClass(src) {
-    return `tl-src tl-src-${src}`;
-}
-function money(v, currency = 'USD') {
-    if (v === null || v === undefined)
-        return '—';
-    const sym = currency === 'USD' ? '$' : '';
-    return `${sym}${v.toFixed(2)}`;
-}
-/** Relative offset against the crash, carrying the error bar when the source was a poll. */
-function offsetOf(ev, crashISO) {
-    const d = (new Date(ev.occurred_at).getTime() - new Date(crashISO).getTime()) / 1000;
-    const mag = Math.abs(d);
-    if (mag < 1)
-        return '0s CRASH';
-    let body;
-    if (mag < 90)
-        body = `${d > 0 ? '+' : '−'}${Math.round(mag)}s`;
-    else if (mag < 3600)
-        body = `${d > 0 ? '+' : '−'}${(mag / 60).toFixed(1)}m`;
-    else
-        body = `${d > 0 ? '+' : '−'}${(mag / 3600).toFixed(1)}h`;
-    if (ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1) {
-        return `≈${body} (±${Math.round(ev.uncertainty_seconds)}s)`;
-    }
-    return body;
-}
 function matchesQuery(t, q) {
     if (!q.trim())
         return true;
     const hay = `${t.pod} ${t.namespace} ${t.node} ${t.root_cause_label} ${t.termination_reason || ''} ${t.exit_code ?? ''}`.toLowerCase();
     return hay.includes(q.trim().toLowerCase());
 }
-// ---------------------------------------------------------------------------------------------
-// Left rail
-// ---------------------------------------------------------------------------------------------
-function CrashCard(props) {
-    const t = props.row;
-    const mins = Math.max(0, (props.nowMs - new Date(t.crash_time).getTime()) / 60000);
-    const rel = mins < 1 ? 'just now' : mins < 60 ? `${Math.round(mins)}m ago` : mins < 1440 ? `${(mins / 60).toFixed(1)}h ago` : `${(mins / 1440).toFixed(1)}d ago`;
-    return ((0, jsx_runtime_1.h)("button", { className: 'crash-card' + (props.selected ? ' is-selected' : ''), onClick: () => store.selectTimeline(t.id), title: `${t.namespace}/${t.pod} — ${t.root_cause_label}` },
-        (0, jsx_runtime_1.h)("div", { className: "crash-card-top" },
-            (0, jsx_runtime_1.h)("span", { className: "crash-pod" }, t.pod),
-            (0, jsx_runtime_1.h)("span", { className: "crash-ago" }, rel)),
-        (0, jsx_runtime_1.h)("div", { className: "crash-ns" }, t.namespace),
-        (0, jsx_runtime_1.h)("div", { className: "crash-chips" },
-            (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
-            t.exit_code !== null && t.exit_code !== undefined ? (0, jsx_runtime_1.h)("span", { className: "chip chip-exit" },
-                "exit ",
-                t.exit_code) : null,
-            t.anchor === 'stall' ? (0, jsx_runtime_1.h)("span", { className: "chip" }, "stall") : null,
-            t.has_coverage_gaps ? (0, jsx_runtime_1.h)("span", { className: "chip chip-gap", title: "Part of this window was not observed" }, "partial") : null),
-        (0, jsx_runtime_1.h)("div", { className: "crash-card-foot" },
-            (0, jsx_runtime_1.h)("span", null, t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'GPU not attributed'),
-            (0, jsx_runtime_1.h)("span", { className: "crash-cost" }, t.estimated_wasted_cost_usd !== null && t.estimated_wasted_cost_usd !== undefined
-                ? money(t.estimated_wasted_cost_usd, props.currency)
-                : (0, jsx_runtime_1.h)("span", { className: "muted", title: "No hourly rate is configured for this GPU model" }, "\u2014")))));
+function windowLabel(hours) {
+    return hours >= 48 ? `${Math.round(hours / 24)} days` : `${hours} hours`;
 }
-// ---------------------------------------------------------------------------------------------
-// Right pane
-// ---------------------------------------------------------------------------------------------
-function EventRow(props) {
-    const [open, setOpen] = (0, jsx_runtime_1.useState)(false);
-    const ev = props.ev;
-    const isCrash = Math.abs(new Date(ev.occurred_at).getTime() - new Date(props.crashISO).getTime()) < 1000 && ev.source === 'container';
-    const details = ev.details || {};
-    const keys = Object.keys(details).sort();
-    return ((0, jsx_runtime_1.h)("li", { className: 'tl-row' + (isCrash ? ' tl-row-crash' : '') },
-        (0, jsx_runtime_1.h)("div", { className: "tl-marker", "aria-hidden": "true" }),
-        (0, jsx_runtime_1.h)("div", { className: "tl-offset" }, offsetOf(ev, props.crashISO)),
-        (0, jsx_runtime_1.h)("div", { className: "tl-body" },
-            (0, jsx_runtime_1.h)("div", { className: "tl-head" },
-                (0, jsx_runtime_1.h)("span", { className: sourceClass(ev.source) }, ev.source),
-                (0, jsx_runtime_1.h)("code", { className: 'tl-code sev-' + ev.severity }, ev.code),
-                (0, jsx_runtime_1.h)("span", { className: "tl-time", title: `observed ${ev.observed_at}` }, (0, ui_1.clock)(ev.occurred_at)),
-                keys.length > 0 ? ((0, jsx_runtime_1.h)("button", { className: "tl-toggle", onClick: () => setOpen(!open), "aria-expanded": open ? 'true' : 'false' }, open ? 'Hide detail' : 'Detail')) : null),
-            (0, jsx_runtime_1.h)("div", { className: "tl-summary" }, ev.summary),
-            ev.precision === 'poll_bounded' && ev.uncertainty_seconds >= 1 ? ((0, jsx_runtime_1.h)("div", { className: "tl-precision" },
-                "Found by a scrape: the exact moment is known only to within ",
-                Math.round(ev.uncertainty_seconds),
-                "s.")) : null,
-            open ? ((0, jsx_runtime_1.h)("div", { className: "tl-details" },
-                (0, jsx_runtime_1.h)("table", { className: "tl-detail-table" },
-                    (0, jsx_runtime_1.h)("tbody", null,
-                        keys.map((k) => ((0, jsx_runtime_1.h)("tr", { key: k },
-                            (0, jsx_runtime_1.h)("th", null, k),
-                            (0, jsx_runtime_1.h)("td", null, details[k])))),
-                        (0, jsx_runtime_1.h)("tr", { key: "__observed" },
-                            (0, jsx_runtime_1.h)("th", null, "observed_at"),
-                            (0, jsx_runtime_1.h)("td", null, ev.observed_at)),
-                        (0, jsx_runtime_1.h)("tr", { key: "__precision" },
-                            (0, jsx_runtime_1.h)("th", null, "precision"),
-                            (0, jsx_runtime_1.h)("td", null, ev.precision)))))) : null)));
-}
-function Detail(props) {
-    const t = props.t;
-    const canExport = store.licensed('postmortem_export');
-    return ((0, jsx_runtime_1.h)("div", { className: "tl-detail-pane" },
-        (0, jsx_runtime_1.h)("div", { className: "tl-summary-header" },
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("div", { className: "tl-title" },
-                    t.namespace,
-                    "/",
-                    (0, jsx_runtime_1.h)("strong", null, t.pod),
-                    t.container ? (0, jsx_runtime_1.h)("span", { className: "muted" },
-                        " \u00B7 ",
-                        t.container) : null),
-                (0, jsx_runtime_1.h)("div", { className: "tl-sub" },
-                    t.owner_kind ? `${t.owner_kind}/${t.owner_name} · ` : '',
-                    "node ",
-                    t.node || '—',
-                    t.restart_count > 0 ? ` · ${t.restart_count} restart(s)` : '')),
-            (0, jsx_runtime_1.h)("div", { className: "tl-actions" },
-                (0, jsx_runtime_1.h)("button", { className: "btn", disabled: !canExport, onClick: () => store.exportPostmortem(t.id, 'markdown'), title: canExport ? 'Download a paste-ready Markdown postmortem' : 'Postmortem export needs a GPU Lens Pro licence' }, "Export Markdown"),
-                (0, jsx_runtime_1.h)("button", { className: "btn", disabled: !canExport, onClick: () => store.exportPostmortem(t.id, 'json'), title: canExport ? 'Download the postmortem as JSON' : 'Postmortem export needs a GPU Lens Pro licence' }, "JSON"))),
-        (0, jsx_runtime_1.h)("div", { className: "tl-verdict" },
-            (0, jsx_runtime_1.h)(ui_1.Badge, { kind: rootCauseKind(t.likely_root_cause) }, t.root_cause_label),
-            (0, jsx_runtime_1.h)("span", { className: "tl-strength", title: "Evidence strength, not a probability (see ADR-002)" },
-                "evidence: ",
-                t.root_cause_confidence),
-            t.root_cause_rule_ref ? (0, jsx_runtime_1.h)("code", { className: "tl-rule" }, t.root_cause_rule_ref) : null),
-        (0, jsx_runtime_1.h)("p", { className: "tl-basis" }, t.root_cause_basis),
-        (0, jsx_runtime_1.h)("div", { className: "tl-facts" },
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("span", null, "Started"),
-                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(t.started_at))),
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("span", null, "Crashed"),
-                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.clock)(t.crash_time))),
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("span", null, "Ran for"),
-                (0, jsx_runtime_1.h)("strong", null, (0, ui_1.duration)(t.run_seconds))),
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("span", null, "Exit"),
-                (0, jsx_runtime_1.h)("strong", null,
-                    t.exit_code === null || t.exit_code === undefined ? '—' : t.exit_code,
-                    t.termination_reason ? ` (${t.termination_reason})` : '')),
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("span", null, "GPUs"),
-                (0, jsx_runtime_1.h)("strong", null, t.gpu_count > 0 ? `${t.gpu_count}× ${t.gpu_model || 'GPU'}` : 'not attributed')),
-            (0, jsx_runtime_1.h)("div", null,
-                (0, jsx_runtime_1.h)("span", null, "Est. cost of lost run"),
-                (0, jsx_runtime_1.h)("strong", { title: t.cost_basis || '' }, t.estimated_wasted_cost_usd !== null && t.estimated_wasted_cost_usd !== undefined
-                    ? `${money(t.estimated_wasted_cost_usd, props.currency)} (estimate)`
-                    : 'unknown'))),
-        t.gpu_uuids && t.gpu_uuids.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-uuids" }, t.gpu_uuids.map((u) => (0, jsx_runtime_1.h)("code", { key: u }, u)))) : null,
-        t.coverage_gaps && t.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "tl-gaps" },
-            (0, jsx_runtime_1.h)("strong", null, "This timeline may be incomplete"),
-            (0, jsx_runtime_1.h)("ul", null, t.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'gap' + i }, g))))) : null,
-        (0, jsx_runtime_1.h)("h4", { className: "tl-section" }, "Correlated timeline"),
-        t.events && t.events.length > 0 ? ((0, jsx_runtime_1.h)("ol", { className: "tl-list" }, t.events.map((ev) => (0, jsx_runtime_1.h)(EventRow, { key: ev.id, ev: ev, crashISO: t.crash_time })))) : ((0, jsx_runtime_1.h)("p", { className: "muted" }, "No correlated events were recorded in this window."))));
-}
-// ---------------------------------------------------------------------------------------------
-// Workspace
-// ---------------------------------------------------------------------------------------------
 function renderTimelines(props) {
     const list = store_1.timeline.list;
-    const lic = store_1.timeline.license;
     const f = store_1.timeline.filters;
     const currency = (store_1.timeline.burn && store_1.timeline.burn.currency) || 'USD';
     const canExtend = store.licensed('extended_retention');
-    const nowMs = Date.now();
+    const canExport = store.licensed('postmortem_export');
     if (!list && store_1.timeline.loading) {
-        return (0, jsx_runtime_1.h)("div", { className: "panel" },
-            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Loading crash timelines\u2026"));
+        return (0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Loading crash timelines\u2026"));
     }
     if (!list) {
-        return ((0, jsx_runtime_1.h)("div", { className: "panel" },
-            (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Crash timelines are not available"),
-            (0, jsx_runtime_1.h)("p", { className: "muted", style: { marginTop: '8px' } }, store_1.timeline.error || 'The crash timeline has not been collected yet.'),
-            (0, jsx_runtime_1.h)("button", { className: "btn", style: { marginTop: '12px' }, onClick: () => store.refreshTimelines(true) }, "Retry")));
+        return ((0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+            (0, jsx_runtime_1.h)("h2", { className: "card-title" }, "Crash timelines are not available"),
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, store_1.timeline.error || 'The crash timeline has not been collected yet.'),
+            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => store.refreshTimelines(true) }, "Retry")));
     }
     const rows = (list.timelines || []).filter((t) => matchesQuery(t, f.q));
+    const namespaces = list.namespaces || [];
+    const nodes = list.nodes || [];
     return ((0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
-        store_1.timeline.error ? (0, jsx_runtime_1.h)("div", { className: "banner banner-error" }, store_1.timeline.error) : null,
-        store_1.timeline.notice ? (0, jsx_runtime_1.h)("div", { className: "banner banner-ok" }, store_1.timeline.notice) : null,
-        (0, jsx_runtime_1.h)("div", { className: "tl-toolbar" },
-            (0, jsx_runtime_1.h)("input", { className: "input tl-search", type: "search", placeholder: "Search pod, namespace, node, exit code\u2026", value: f.q, onInput: (e) => store.setTimelineFilter({ q: e.target.value }) }),
-            (0, jsx_runtime_1.h)("div", { className: "tl-chips" }, ROOT_CAUSE_CHIPS.map(([key, label]) => ((0, jsx_runtime_1.h)("button", { key: key, className: 'chip chip-btn' + (f.rootCause === key ? ' is-on' : ''), onClick: () => store.setTimelineFilter({ rootCause: key }) }, label)))),
-            (0, jsx_runtime_1.h)("select", { className: "input tl-select", value: f.namespace, onChange: (e) => store.setTimelineFilter({ namespace: e.target.value }) },
+        store_1.timeline.error ? (0, jsx_runtime_1.h)("div", { className: "note note-error" }, store_1.timeline.error) : null,
+        store_1.timeline.notice ? (0, jsx_runtime_1.h)("div", { className: "note note-ok" }, store_1.timeline.notice) : null,
+        (0, jsx_runtime_1.h)("div", { className: "toolbar" },
+            (0, jsx_runtime_1.h)("label", { className: "sr-only", for: "crash-search" }, "Search crashes"),
+            (0, jsx_runtime_1.h)("input", { id: "crash-search", className: "input toolbar-search", type: "search", placeholder: "Search pod, namespace, node or exit code", value: f.q, onInput: (e) => store.setTimelineFilter({ q: e.target.value }) }),
+            (0, jsx_runtime_1.h)("div", { className: "segmented", role: "group", "aria-label": "Root cause" }, ROOT_CAUSE_CHIPS.map(([key, label]) => ((0, jsx_runtime_1.h)("button", { key: key, className: 'segmented-item' + (f.rootCause === key ? ' active' : ''), "aria-pressed": f.rootCause === key ? 'true' : 'false', onClick: () => store.setTimelineFilter({ rootCause: key }) }, label)))),
+            namespaces.length > 1 ? ((0, jsx_runtime_1.h)("select", { className: "input", "aria-label": "Namespace", value: f.namespace, onChange: (e) => store.setTimelineFilter({ namespace: e.target.value }) },
                 (0, jsx_runtime_1.h)("option", { value: "all" }, "All namespaces"),
-                (list.namespaces || []).map((n) => (0, jsx_runtime_1.h)("option", { key: n, value: n, selected: f.namespace === n }, n))),
-            (0, jsx_runtime_1.h)("select", { className: "input tl-select", value: f.node, onChange: (e) => store.setTimelineFilter({ node: e.target.value }) },
+                namespaces.map((n) => (0, jsx_runtime_1.h)("option", { key: n, value: n, selected: f.namespace === n }, n)))) : null,
+            nodes.length > 1 ? ((0, jsx_runtime_1.h)("select", { className: "input", "aria-label": "Node", value: f.node, onChange: (e) => store.setTimelineFilter({ node: e.target.value }) },
                 (0, jsx_runtime_1.h)("option", { value: "all" }, "All nodes"),
-                (list.nodes || []).map((n) => (0, jsx_runtime_1.h)("option", { key: n, value: n, selected: f.node === n }, n))),
-            (0, jsx_runtime_1.h)("div", { className: "tl-windows" }, WINDOWS.map(([hours, label]) => {
+                nodes.map((n) => (0, jsx_runtime_1.h)("option", { key: n, value: n, selected: f.node === n }, n)))) : null,
+            (0, jsx_runtime_1.h)("select", { className: "input", "aria-label": "Time window", title: canExtend ? 'How far back to look' : 'History beyond 24 hours needs a GPU Lens Pro licence. Collection, all six rules and the live console are unaffected.', onChange: (e) => store.setTimelineFilter({ windowHours: Number(e.target.value) }) }, WINDOWS.map(([hours, label]) => {
                 const locked = hours > 24 && !canExtend;
-                return ((0, jsx_runtime_1.h)("button", { key: label, className: 'chip chip-btn' + (f.windowHours === hours ? ' is-on' : '') + (locked ? ' is-locked' : ''), disabled: locked, title: locked
-                        ? 'Crash-timeline retention beyond 24 hours needs a GPU Lens Pro licence. Collection, all six rules and the live console are unaffected.'
-                        : `Show crashes from the last ${label}`, onClick: () => store.setTimelineFilter({ windowHours: hours }) },
+                return ((0, jsx_runtime_1.h)("option", { key: label, value: String(hours), selected: f.windowHours === hours, disabled: locked },
                     label,
-                    locked ? ' · Pro' : ''));
+                    locked ? ' (Pro)' : ''));
             }))),
-        list.coverage_gaps && list.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("div", { className: "banner banner-warn" },
-            (0, jsx_runtime_1.h)("strong", null, "Some telemetry was missing in this window."),
-            " Crash timelines drawn across it may be incomplete.",
-            (0, jsx_runtime_1.h)("ul", { style: { margin: '6px 0 0 18px' } }, list.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'cg' + i }, g))))) : null,
-        rows.length === 0 ? ((0, jsx_runtime_1.h)(ui_1.Empty, { title: `All GPU workloads clean in the last ${f.windowHours >= 24 ? Math.round(f.windowHours / 24) + 'd' : f.windowHours + 'h'}` },
-            (0, jsx_runtime_1.h)("p", null,
-                "No GPU workload crashed in this window. GPU Lens is holding ",
+        list.coverage_gaps && list.coverage_gaps.length > 0 ? ((0, jsx_runtime_1.h)("details", { className: "note note-gap" },
+            (0, jsx_runtime_1.h)("summary", null,
+                "Some telemetry was missing in this window (",
+                list.coverage_gaps.length,
+                " gap",
+                list.coverage_gaps.length === 1 ? '' : 's',
+                "), so a crash drawn across it may be incomplete."),
+            (0, jsx_runtime_1.h)("ul", null, list.coverage_gaps.map((g, i) => (0, jsx_runtime_1.h)("li", { key: 'cg' + i }, g))))) : null,
+        rows.length === 0 ? ((0, jsx_runtime_1.h)("div", { className: "card empty-card" },
+            (0, jsx_runtime_1.h)("h2", { className: "card-title" },
+                "No GPU workload crashed in the last ",
+                windowLabel(f.windowHours)),
+            (0, jsx_runtime_1.h)("p", { className: "muted" },
+                "GPU Lens is holding ",
                 list.stored_events,
-                " timeline event(s) and keeps ",
+                " timeline event",
+                list.stored_events === 1 ? '' : 's',
+                " and keeps ",
                 Math.round(list.retention_hours),
-                " hour(s) of history."),
-            (0, jsx_runtime_1.h)("p", { className: "muted" }, "Want to see what a crash looks like? The built-in simulation has a correlated XID 79 \u2192 exit 137 scenario that needs no GPUs."),
-            (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onOpenSimulation }, "Open the simulation crash scenario \u2192"))) : ((0, jsx_runtime_1.h)("div", { className: "tl-split" },
-            (0, jsx_runtime_1.h)("aside", { className: "tl-rail" },
-                (0, jsx_runtime_1.h)("div", { className: "tl-rail-head" },
+                " hours of history.",
+                (list.total || 0) > 0 && f.q ? ' Clear the search to see every crash.' : ''),
+            (0, jsx_runtime_1.h)("div", { className: "option-row" },
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("strong", null, "See what a crash looks like"),
+                    (0, jsx_runtime_1.h)("span", null, "The demo has a GPU fault (XID 79) and an out-of-memory crash side by side. No GPU needed.")),
+                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: props.onOpenSimulation }, "Open the demo")))) : ((0, jsx_runtime_1.h)("div", { className: "crash-split" },
+            (0, jsx_runtime_1.h)("div", { className: "crash-list", "aria-label": "Crashes" },
+                (0, jsx_runtime_1.h)("div", { className: "crash-list-head" },
                     rows.length,
                     " crash",
                     rows.length === 1 ? '' : 'es',
                     list.total > rows.length ? (0, jsx_runtime_1.h)("span", { className: "muted" },
                         " of ",
                         list.total) : null),
-                (0, jsx_runtime_1.h)("div", { className: "tl-rail-list" }, rows.map((t) => ((0, jsx_runtime_1.h)(CrashCard, { key: t.id, row: t, selected: t.id === store_1.timeline.selectedID, currency: currency, nowMs: nowMs }))))),
-            (0, jsx_runtime_1.h)("section", { className: "tl-pane" }, store_1.timeline.detail
-                ? (0, jsx_runtime_1.h)(Detail, { t: store_1.timeline.detail, lic: lic, currency: currency })
-                : (0, jsx_runtime_1.h)("div", { className: "panel" },
-                    (0, jsx_runtime_1.h)("p", { className: "muted" }, "Select a crash to see its correlated timeline.")))))));
+                rows.map((t) => ((0, jsx_runtime_1.h)(crashview_1.CrashCard, { key: t.id, row: t, selected: t.id === store_1.timeline.selectedID, currency: currency, onSelect: () => store.selectTimeline(t.id) })))),
+            store_1.timeline.detail ? ((0, jsx_runtime_1.h)(crashview_1.CrashDetail, { t: store_1.timeline.detail, currency: currency, actions: (0, jsx_runtime_1.h)(jsx_runtime_1.Fragment, null,
+                    (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", disabled: !canExport, onClick: () => store.exportPostmortem(store_1.timeline.detail.id, 'markdown'), title: canExport ? 'Download a paste-ready Markdown postmortem' : 'Postmortem export needs a GPU Lens Pro licence' },
+                        "Export postmortem",
+                        canExport ? null : (0, jsx_runtime_1.h)("span", { className: "pro-tag" }, "Pro")),
+                    (0, jsx_runtime_1.h)("button", { className: "btn", disabled: !canExport, onClick: () => store.exportPostmortem(store_1.timeline.detail.id, 'json'), title: canExport ? 'Download the postmortem as JSON' : 'Postmortem export needs a GPU Lens Pro licence' }, "JSON")) })) : ((0, jsx_runtime_1.h)("div", { className: "card card-pad" },
+                (0, jsx_runtime_1.h)("p", { className: "muted" }, "Select a crash to see its timeline.")))))));
 }
 
   };
@@ -3359,39 +3347,51 @@ function renderCommandCenter(L, s, go, openSimulation) {
     const power = gpus.reduce((a, g) => a + (g.latest.power_usage_watts || 0), 0);
     const havePower = gpus.some((g) => g.latest.power_usage_watts !== null);
     const incidents = ov?.active_incidents || [];
-    const welcome = gpus.length === 0 && s.status.tick > 0 && ((0, jsx_runtime_1.h)("div", { className: "panel lv-welcome" },
-        (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Nothing to monitor on this machine yet"),
-        (0, jsx_runtime_1.h)("p", { className: "lv-welcome-lead" },
-            "GPU Lens checked every source and found no GPU. That is reported honestly as ",
-            (0, jsx_runtime_1.h)("b", null, "no telemetry"),
-            ", never as healthy. Pick a way forward:"),
-        (0, jsx_runtime_1.h)("div", { className: "lv-welcome-grid" },
-            (0, jsx_runtime_1.h)("div", { className: "lv-welcome-card" },
-                (0, jsx_runtime_1.h)("b", null, "Look around first"),
-                (0, jsx_runtime_1.h)("span", null, "Open the simulation: six deterministic cluster scenarios with full incident evidence. No GPU needed."),
-                openSimulation && (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: openSimulation }, "Open the simulation \u2192")),
-            (0, jsx_runtime_1.h)("div", { className: "lv-welcome-card" },
-                (0, jsx_runtime_1.h)("b", null, "Try Go Live without hardware"),
-                (0, jsx_runtime_1.h)("span", null,
-                    "Run ",
-                    (0, jsx_runtime_1.h)("span", { className: "mono" }, "python scripts/live_lab.py"),
-                    " next to GPU Lens: a clearly-labelled synthetic 8-GPU cluster appears here within seconds."),
-                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => go('preflight') }, "See what was checked")),
-            (0, jsx_runtime_1.h)("div", { className: "lv-welcome-card" },
-                (0, jsx_runtime_1.h)("b", null, "Connect real GPUs"),
-                (0, jsx_runtime_1.h)("span", null, "Run GPU Lens on a machine with an NVIDIA driver, or point it at a DCGM exporter, Prometheus or Kubernetes API."),
-                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => go('connections') }, "Open Connections")))));
-    return ((0, jsx_runtime_1.h)("div", null,
-        welcome,
-        (0, jsx_runtime_1.h)("div", { className: "lv-stat-grid" },
+    // No GPU anywhere yet: one calm card that says what was checked and what to do next. No empty tiles or charts.
+    if (gpus.length === 0 && s.status.tick > 0) {
+        return ((0, jsx_runtime_1.h)("div", { className: "card empty-card empty-wide" },
+            (0, jsx_runtime_1.h)("h2", { className: "card-title" }, "No GPU data on this machine yet"),
+            (0, jsx_runtime_1.h)("p", { className: "muted" }, "GPU Lens checked every source it knows. None returned GPU data, so nothing is shown as healthy."),
+            (0, jsx_runtime_1.h)("table", { className: "plain-table" },
+                (0, jsx_runtime_1.h)("thead", null,
+                    (0, jsx_runtime_1.h)("tr", null,
+                        (0, jsx_runtime_1.h)("th", { scope: "col", style: { width: '32%' } }, "Source"),
+                        (0, jsx_runtime_1.h)("th", { scope: "col" }, "Result"))),
+                (0, jsx_runtime_1.h)("tbody", null, s.sources.map((src) => ((0, jsx_runtime_1.h)("tr", { key: src.id },
+                    (0, jsx_runtime_1.h)("td", null, src.name),
+                    (0, jsx_runtime_1.h)("td", null,
+                        (0, jsx_runtime_1.h)("span", { className: 'src-state ' + stateKind(src.state) }, src.enabled ? (ui_1.STATE_LABEL[src.state] || src.state) : 'Switched off'),
+                        src.detail ? (0, jsx_runtime_1.h)("span", { className: "muted" },
+                            " \u00B7 ",
+                            src.detail) : null)))))),
+            (0, jsx_runtime_1.h)("h3", { className: "card-subtitle" }, "Pick a way forward"),
+            (0, jsx_runtime_1.h)("div", { className: "option-row" },
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("strong", null, "Connect a GPU source"),
+                    (0, jsx_runtime_1.h)("span", null, "Point GPU Lens at a DCGM exporter, Prometheus or a Kubernetes API.")),
+                (0, jsx_runtime_1.h)("button", { className: "btn btn-primary", onClick: () => go('connections') }, "Connect a source")),
+            (0, jsx_runtime_1.h)("div", { className: "option-row" },
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("strong", null, "Run the test lab"),
+                    (0, jsx_runtime_1.h)("span", null, "A clearly labelled synthetic 8-GPU cluster appears here within seconds. No GPU needed."),
+                    (0, jsx_runtime_1.h)("code", { className: "cmd" }, "python scripts/live_lab.py")),
+                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => copyText('python scripts/live_lab.py') }, "Copy command")),
+            openSimulation ? ((0, jsx_runtime_1.h)("div", { className: "option-row" },
+                (0, jsx_runtime_1.h)("div", null,
+                    (0, jsx_runtime_1.h)("strong", null, "Explore a demo scenario"),
+                    (0, jsx_runtime_1.h)("span", null, "Seven recorded scenarios, including a GPU crash with its full timeline.")),
+                (0, jsx_runtime_1.h)("button", { className: "btn", onClick: openSimulation }, "Open the demo"))) : null,
+            (0, jsx_runtime_1.h)("p", { className: "muted small" },
+                "Want the detail behind each result? ",
+                (0, jsx_runtime_1.h)("button", { className: "link-btn", onClick: () => go('preflight') }, "See every check"))));
+    }
+    return ((0, jsx_runtime_1.h)("div", { className: "stack" },
+        (0, jsx_runtime_1.h)("div", { className: "stat-row" },
             (0, jsx_runtime_1.h)(ui_1.Stat, { label: "GPUs monitored", value: gpus.length, sub: `${fresh} fresh · ${gpus.length - fresh} stale`, kind: gpus.length - fresh > 0 ? 'warning' : '' }),
-            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Fleet utilization", value: (0, ui_1.num)(latest?.util, 1, '%'), sub: "mean GPU SM util" }),
-            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "VRAM in use", value: (0, ui_1.num)(latest?.fb, 1, '%'), sub: "mean framebuffer" }),
-            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Hottest GPU", value: (0, ui_1.num)(maxTemp, 0, '°C'), sub: `warn ${th.temp_warning_celsius}° · crit ${th.temp_critical_celsius}°`, kind: (0, ui_1.tone)(maxTemp, th.temp_warning_celsius, th.temp_critical_celsius) }),
-            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "GPU power draw", value: havePower ? (0, ui_1.num)(power, 0, ' W') : '—', sub: "sum of all GPUs" }),
+            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Mean utilization", value: (0, ui_1.num)(latest?.util, 1, '%'), sub: `VRAM ${(0, ui_1.num)(latest?.fb, 1, '%')} used` }),
             (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Open incidents", value: counts.critical + counts.warning + counts.inconclusive, sub: `${counts.critical} critical · ${counts.warning} warning · ${counts.inconclusive} inconclusive`, kind: counts.critical ? 'critical' : counts.warning ? 'warning' : '' }),
-            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Free allocatable", value: cap ? `${cap.total_free_allocatable_gpus}/${cap.total_allocatable_gpus}` : '—', sub: cap ? `${cap.pending_requested_gpus} requested by pending pods` : 'needs Kubernetes' }),
-            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Sources", value: `${connected}/${enabled}`, sub: "connected / enabled", kind: connected < enabled ? 'warning' : '' })),
+            (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Hottest GPU", value: (0, ui_1.num)(maxTemp, 0, '°C'), sub: havePower ? `${(0, ui_1.num)(power, 0, ' W')} drawn by all GPUs` : `warn ${th.temp_warning_celsius}° · crit ${th.temp_critical_celsius}°`, kind: (0, ui_1.tone)(maxTemp, th.temp_warning_celsius, th.temp_critical_celsius) }),
+            cap ? (0, jsx_runtime_1.h)(ui_1.Stat, { label: "Free to allocate", value: `${cap.total_free_allocatable_gpus} of ${cap.total_allocatable_gpus}`, sub: `${cap.pending_requested_gpus} requested by pending pods` }) : null),
         (0, jsx_runtime_1.h)("div", { className: "lv-grid-2" },
             (0, jsx_runtime_1.h)("div", { className: "panel" },
                 (0, jsx_runtime_1.h)("div", { className: "panel-header" },
@@ -3423,31 +3423,37 @@ function renderCommandCenter(L, s, go, openSimulation) {
                     ] }))),
         (0, jsx_runtime_1.h)("div", { className: "panel" },
             (0, jsx_runtime_1.h)("div", { className: "panel-header" },
-                (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Per-GPU utilization heat map"),
-                (0, jsx_runtime_1.h)("span", { className: "lv-note" }, "one row per GPU \u00B7 green = idle \u2192 yellow \u2192 red = saturated")),
+                (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Per-GPU utilization"),
+                (0, jsx_runtime_1.h)("span", { className: "lv-note" }, "one row per GPU \u00B7 idle \u2192 saturated")),
             (0, jsx_runtime_1.h)(ui_1.Heatmap, { rows: gpus.map((g) => ({ id: g.uuid, label: `${g.node_name.length > 18 ? '…' + g.node_name.slice(-17) : g.node_name}/gpu${g.device_index}` })), points: pts, idx: 0, max: 100 })),
         (0, jsx_runtime_1.h)("div", { className: "lv-grid-2" },
             (0, jsx_runtime_1.h)("div", { className: "panel" },
                 (0, jsx_runtime_1.h)("div", { className: "panel-header" },
-                    (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Active incidents"),
-                    (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => go('incidents') }, "Open incident queue")),
-                incidents.length === 0 ? ((0, jsx_runtime_1.h)(ui_1.Empty, { title: gpus.length === 0 ? 'No GPU telemetry yet' : 'No rule is firing' }, gpus.length === 0
-                    ? 'Nothing can be called healthy until a source reports GPUs. See Check Everything.'
-                    : 'All six deterministic rules evaluated this cycle with the thresholds shown in the Thresholds tab.')) : (incidents.slice(0, 6).map((inc) => ((0, jsx_runtime_1.h)("div", { className: "lv-row", key: inc.id },
+                    (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Open incidents"),
+                    (0, jsx_runtime_1.h)("button", { className: "link-btn", onClick: () => go('incidents') }, "View all")),
+                incidents.length === 0 ? ((0, jsx_runtime_1.h)("p", { className: "muted" }, "No rule is firing. All six deterministic rules ran this cycle with the thresholds in Rules & thresholds.")) : (incidents.slice(0, 6).map((inc) => ((0, jsx_runtime_1.h)("div", { className: "lv-row", key: inc.id },
                     (0, jsx_runtime_1.h)(ui_1.Badge, { kind: sevKind(inc.severity) }, inc.severity),
                     (0, jsx_runtime_1.h)("div", { style: { flex: '1' } },
                         (0, jsx_runtime_1.h)("div", { style: { fontWeight: 600 } }, inc.title),
                         (0, jsx_runtime_1.h)("div", { className: "lv-note mono" }, inc.rule_id))))))),
             (0, jsx_runtime_1.h)("div", { className: "panel" },
                 (0, jsx_runtime_1.h)("div", { className: "panel-header" },
-                    (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Sources at a glance"),
-                    (0, jsx_runtime_1.h)("button", { className: "btn", onClick: () => go('sources') }, "Details")),
+                    (0, jsx_runtime_1.h)("div", { className: "panel-title" }, "Sources"),
+                    (0, jsx_runtime_1.h)("button", { className: "link-btn", onClick: () => go('sources') }, "Manage")),
                 s.sources.map((src) => ((0, jsx_runtime_1.h)("div", { className: "lv-row", key: src.id },
                     (0, jsx_runtime_1.h)("span", { className: `lv-dot ${src.state}` }),
-                    (0, jsx_runtime_1.h)("div", { style: { flex: '1' } },
+                    (0, jsx_runtime_1.h)("div", { style: { flex: '1', minWidth: '0' } },
                         (0, jsx_runtime_1.h)("div", { style: { fontWeight: 600 } }, src.name),
                         (0, jsx_runtime_1.h)("div", { className: "lv-note" }, src.detail)),
-                    (0, jsx_runtime_1.h)(ui_1.Badge, { kind: stateKind(src.state) }, ui_1.STATE_LABEL[src.state] || src.state))))))));
+                    (0, jsx_runtime_1.h)("span", { className: 'src-state ' + stateKind(src.state) }, ui_1.STATE_LABEL[src.state] || src.state))))))));
+}
+function copyText(text) {
+    try {
+        void navigator.clipboard.writeText(text);
+    }
+    catch {
+        /* clipboard needs a secure context; the command stays visible to copy by hand */
+    }
 }
 function stateKind(st) {
     switch (st) {
@@ -3538,7 +3544,7 @@ function renderGPUs(L, s, f, setF, openUUID, setOpen) {
         return ((0, jsx_runtime_1.h)("div", { className: "panel" },
             (0, jsx_runtime_1.h)(ui_1.Empty, { title: "No GPUs reported yet" },
                 "GPU Lens has not received telemetry from any source. Open ",
-                (0, jsx_runtime_1.h)("b", null, "Check Everything"),
+                (0, jsx_runtime_1.h)("b", null, "Sources \u2192 Checks"),
                 " to see what is missing, or start the Live Lab emulator (",
                 (0, jsx_runtime_1.h)("span", { className: "mono" }, "python3 scripts/live_lab.py"),
                 ") to try the console without hardware.")));
@@ -4296,8 +4302,6 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
     (0, theme_1.initTheme)();
     (0, mode_1.initMode)();
-    (0, mode_1.mountLauncher)();
-    (0, theme_1.mountThemeToggle)();
     (0, jsx_runtime_1.mountApp)(() => ((0, mode_1.isLive)() ? (0, jsx_runtime_1.h)(LiveConsole_1.LiveConsole, { onExit: () => (0, mode_1.setLive)(false) }) : (0, jsx_runtime_1.h)(App_1.App, null)), rootEl);
 }
 
@@ -4308,9 +4312,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.isLive = isLive;
 exports.setLive = setLive;
 exports.initMode = initMode;
-exports.mountLauncher = mountLauncher;
-// Switches between Go Live (the default view) and the simulated demo (?view=demo). The simulation's DOM is never
-// modified: the launcher button is a separate element outside the app root.
+// Switches between Go Live (the default view) and the simulated demo (?view=demo). Both draw the same app shell
+// (shell.tsx); the switch itself is a button in that shell's top bar.
 const jsx_runtime_1 = require("./jsx-runtime");
 let liveMode = true;
 function isLive() {
@@ -4330,9 +4333,6 @@ function syncUrl() {
     catch {
         /* ignore */
     }
-    const btn = document.getElementById('golive-launcher');
-    if (btn)
-        btn.style.display = liveMode ? 'none' : '';
 }
 function setLive(on) {
     if (liveMode === on)
@@ -4351,19 +4351,125 @@ function initMode() {
         liveMode = true;
     }
 }
-/** The "Go Live" launcher: plain DOM appended to <body>, outside the demo's #root. */
-function mountLauncher() {
-    if (document.getElementById('golive-launcher'))
-        return;
-    const btn = document.createElement('button');
-    btn.id = 'golive-launcher';
-    btn.type = 'button';
-    btn.className = 'golive-launcher';
-    btn.title = 'Switch from the simulation to live telemetry from this machine and your GPU infrastructure';
-    btn.innerHTML = '<span class="golive-dot"></span><span class="golive-text">Go Live</span>';
-    btn.addEventListener('click', () => setLive(true));
-    document.body.appendChild(btn);
-    btn.style.display = liveMode ? 'none' : '';
+
+  };
+  __modules["shell"] = function(module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.BrandMark = BrandMark;
+exports.SeverityChip = SeverityChip;
+exports.Shell = Shell;
+exports.PageHead = PageHead;
+exports.SubNav = SubNav;
+// The app shell shared by the live console and the simulation: a slim top bar and a grouped sidebar.
+//
+// Both modes used to draw their own masthead, tab strip and floating buttons. One shell keeps them looking
+// like one product, puts every global action in one place (the top bar and its "more" menu), and leaves the
+// page body to the view. Nothing in here fetches data; callers pass what to show.
+const jsx_runtime_1 = require("./jsx-runtime");
+/** The product mark. favicon.svg is the GPU Lens logo tile, served from web/public. */
+function BrandMark() {
+    return ((0, jsx_runtime_1.h)("div", { className: "app-brand" },
+        (0, jsx_runtime_1.h)("img", { src: "/favicon.svg", width: "28", height: "28", alt: "" }),
+        (0, jsx_runtime_1.h)("span", null, "GPU Lens")));
+}
+/** One button for "how bad is it right now", on every page. Hidden when nothing is open. */
+function SeverityChip(props) {
+    const c = props.critical || 0;
+    const w = props.warning || 0;
+    const i = props.inconclusive || 0;
+    if (c + w + i === 0)
+        return (0, jsx_runtime_1.h)("span", { className: "sev-chip sev-ok" }, "No open incidents");
+    const kind = c > 0 ? 'is-critical' : w > 0 ? 'is-warning' : 'is-info';
+    const parts = [];
+    if (c > 0)
+        parts.push((0, jsx_runtime_1.h)("b", { key: "c" },
+            c,
+            " critical"));
+    if (w > 0)
+        parts.push((0, jsx_runtime_1.h)("span", { key: "w" },
+            parts.length ? '· ' : '',
+            w,
+            " warning"));
+    if (i > 0)
+        parts.push((0, jsx_runtime_1.h)("span", { key: "i" },
+            parts.length ? '· ' : '',
+            i,
+            " inconclusive"));
+    return ((0, jsx_runtime_1.h)("button", { className: 'sev-chip ' + kind, onClick: props.onClick, title: "Open the incident queue" }, parts));
+}
+const DOTS = ((0, jsx_runtime_1.h)("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" },
+    (0, jsx_runtime_1.h)("circle", { cx: "5", cy: "12", r: "2" }),
+    (0, jsx_runtime_1.h)("circle", { cx: "12", cy: "12", r: "2" }),
+    (0, jsx_runtime_1.h)("circle", { cx: "19", cy: "12", r: "2" })));
+function MoreMenu(props) {
+    const [open, setOpen] = (0, jsx_runtime_1.useState)(false);
+    (0, jsx_runtime_1.useEffect)(() => {
+        if (!open)
+            return undefined;
+        const close = (e) => {
+            const t = e.target;
+            if (t && t.closest && t.closest('.app-menu'))
+                return;
+            setOpen(false);
+        };
+        const esc = (e) => {
+            if (e.key === 'Escape')
+                setOpen(false);
+        };
+        document.addEventListener('click', close);
+        document.addEventListener('keydown', esc);
+        return () => {
+            document.removeEventListener('click', close);
+            document.removeEventListener('keydown', esc);
+        };
+    }, [open]);
+    return ((0, jsx_runtime_1.h)("div", { className: "app-menu" },
+        (0, jsx_runtime_1.h)("button", { className: "icon-btn", "aria-label": "More actions", "aria-haspopup": "menu", "aria-expanded": open ? 'true' : 'false', onClick: () => setOpen(!open) }, DOTS),
+        open ? ((0, jsx_runtime_1.h)("div", { className: "app-menu-list", role: "menu" }, props.items.map((m) => ((0, jsx_runtime_1.h)("button", { key: m.label, role: "menuitem", disabled: !!m.disabled, title: m.title || '', onClick: () => {
+                setOpen(false);
+                m.onClick();
+            } }, m.label))))) : null));
+}
+function Shell(props) {
+    return ((0, jsx_runtime_1.h)("div", { className: "app-shell" },
+        (0, jsx_runtime_1.h)("header", { className: "app-top" },
+            (0, jsx_runtime_1.h)(BrandMark, null),
+            (0, jsx_runtime_1.h)("span", { className: "app-divider", "aria-hidden": "true" }),
+            (0, jsx_runtime_1.h)("div", { className: "app-context" }, props.context),
+            (0, jsx_runtime_1.h)("div", { className: "app-status" }, props.status),
+            (0, jsx_runtime_1.h)("div", { className: "app-spacer" }),
+            (0, jsx_runtime_1.h)("div", { className: "app-actions" },
+                props.actions,
+                (0, jsx_runtime_1.h)(MoreMenu, { items: props.menu }))),
+        (0, jsx_runtime_1.h)("div", { className: "app-body" },
+            (0, jsx_runtime_1.h)("nav", { className: "app-nav", "aria-label": "Main" },
+                (0, jsx_runtime_1.h)("div", { className: "app-nav-inner" },
+                    props.nav.map((g) => ((0, jsx_runtime_1.h)("div", { className: "nav-group", key: g.label },
+                        (0, jsx_runtime_1.h)("div", { className: "nav-group-label" }, g.label),
+                        g.items.map((it) => {
+                            const on = props.active === it.key || (it.also || []).indexOf(props.active) >= 0;
+                            return ((0, jsx_runtime_1.h)("button", { key: it.key, className: 'nav-item' + (on ? ' active' : ''), "aria-current": on ? 'page' : undefined, onClick: () => props.onNav(it.key) },
+                                (0, jsx_runtime_1.h)("span", null, it.label),
+                                it.count !== null && it.count !== undefined && it.count !== '' ? ((0, jsx_runtime_1.h)("span", { className: 'nav-count' + (it.tone ? ' ' + it.tone : '') }, it.count)) : null));
+                        })))),
+                    props.navFooter ? (0, jsx_runtime_1.h)("div", { className: "nav-footer" }, props.navFooter) : null)),
+            (0, jsx_runtime_1.h)("main", { className: "app-main" },
+                props.notices ? (0, jsx_runtime_1.h)("div", { className: "app-notices" }, props.notices) : null,
+                props.children,
+                props.footer ? (0, jsx_runtime_1.h)("div", { className: "app-footer" }, props.footer) : null))));
+}
+/** Page heading: title, one line of context, and an optional control on the right. */
+function PageHead(props) {
+    return ((0, jsx_runtime_1.h)("div", { className: "page-head" },
+        (0, jsx_runtime_1.h)("div", null,
+            (0, jsx_runtime_1.h)("h1", { className: "page-title" }, props.title),
+            props.sub ? (0, jsx_runtime_1.h)("p", { className: "page-sub" }, props.sub) : null),
+        props.right ? (0, jsx_runtime_1.h)("div", { className: "page-head-right" }, props.right) : null));
+}
+/** Tabs inside one page (Sources: status, checks, host, connections). */
+function SubNav(props) {
+    return ((0, jsx_runtime_1.h)("div", { className: "subnav", role: "tablist" }, props.items.map(([k, label]) => ((0, jsx_runtime_1.h)("button", { key: k, role: "tab", "aria-selected": props.active === k ? 'true' : 'false', className: 'subnav-item' + (props.active === k ? ' active' : ''), onClick: () => props.onChange(k) }, label)))));
 }
 
   };
@@ -4373,11 +4479,14 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.applyTheme = applyTheme;
 exports.currentTheme = currentTheme;
 exports.initTheme = initTheme;
-exports.mountThemeToggle = mountThemeToggle;
+exports.chooseTheme = chooseTheme;
+exports.themeMenuItem = themeMenuItem;
+// Paper (light, default) and ink (dark) themes. The choice is remembered per browser.
+// The theme is pure CSS on <html data-theme="...">, so no component DOM changes between themes.
+// The switch lives in the top bar's "more" menu (see shell.tsx); nothing floats over the page.
+const jsx_runtime_1 = require("./jsx-runtime");
 // A new key, so every visitor first sees the paper (day) theme once; after that their own choice sticks.
 const KEY = 'gpulens-theme-v3';
-const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>';
-const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z"/></svg>';
 function read() {
     try {
         const v = window.localStorage.getItem(KEY);
@@ -4391,12 +4500,6 @@ function read() {
 }
 function applyTheme(t) {
     document.documentElement.setAttribute('data-theme', t);
-    const group = document.getElementById('theme-toggle');
-    if (group) {
-        group.querySelectorAll('button').forEach((b) => {
-            b.setAttribute('aria-pressed', b.getAttribute('data-theme-value') === t ? 'true' : 'false');
-        });
-    }
 }
 function currentTheme() {
     return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
@@ -4404,7 +4507,7 @@ function currentTheme() {
 function initTheme() {
     applyTheme(read());
 }
-function choose(t) {
+function chooseTheme(t) {
     try {
         window.localStorage.setItem(KEY, t);
     }
@@ -4412,31 +4515,15 @@ function choose(t) {
         /* ignore */
     }
     applyTheme(t);
+    (0, jsx_runtime_1.requestRender)();
 }
-/** A small sun | moon switch, plain DOM outside the app root. */
-function mountThemeToggle() {
-    if (document.getElementById('theme-toggle'))
-        return;
-    const group = document.createElement('div');
-    group.id = 'theme-toggle';
-    group.className = 'theme-toggle';
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Colour theme');
-    for (const [value, label, icon] of [
-        ['light', 'Paper (light) theme', SUN],
-        ['dark', 'Ink (dark) theme', MOON],
-    ]) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.title = label;
-        b.setAttribute('aria-label', label);
-        b.setAttribute('data-theme-value', value);
-        b.innerHTML = icon;
-        b.addEventListener('click', () => choose(value));
-        group.appendChild(b);
-    }
-    document.body.appendChild(group);
-    applyTheme(currentTheme());
+/** The menu entry that switches to the other theme. */
+function themeMenuItem() {
+    const next = currentTheme() === 'light' ? 'dark' : 'light';
+    return {
+        label: next === 'dark' ? 'Switch to dark theme' : 'Switch to light theme',
+        onClick: () => chooseTheme(next),
+    };
 }
 
   };
