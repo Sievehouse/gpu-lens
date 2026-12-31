@@ -30,7 +30,7 @@ jobs:
           # Publishing makes the public badge at https://scorecard.dev/viewer/?uri=github.com/Sievehouse/gpu-lens work.
           publish_results: true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: scorecard-results
           path: results.sarif
